@@ -10,7 +10,9 @@ import { progressPage } from './pages/progress.js';
 import { profilePage } from './pages/profile.js';
 import { practicePage, renderPracticeQuestion, submitPractice, practiceHint, nextPractice } from './pages/practice.js';
 import { playgroundPage } from './pages/playground.js';
-import { projectsPage, projectDetail, projectStarterCode } from './pages/projects.js';
+import { projectsPage, projectDetail, projectStarterCode, datasetExplorerMarkup, returnRiskMarkup } from './pages/projects.js';
+import { getDataset } from './data/datasets.js';
+import { calculateReturnRisk } from './core/research-analytics.js';
 import { examsPage, examQuestionMarkup, bank as examBank } from './pages/exams.js';
 import { gradeNumericAnswer, gradeWrittenAnswer, buildExamDiagnostics } from './core/exam-grading.js';
 import { libraryPage, refs as referenceItems } from './pages/library.js';
@@ -411,6 +413,10 @@ document.addEventListener('click', async (event) => {
   if (action === 'project-open') { const detail=document.getElementById('project-detail'); if(detail) detail.innerHTML=projectDetail(actionButton.dataset.id,store.get()); return; }
   if (action === 'project-copy-code') { await copyText(projectStarterCode(actionButton.dataset.id)); return; }
   if (action === 'project-load-code') { const code=projectStarterCode(actionButton.dataset.id); if(code){localStorage.setItem('quantcamp.python.code',code);navigate('playground');} return; }
+  if (action === 'dataset-download') { const dataset=getDataset(actionButton.dataset.id); if(dataset){downloadFile(dataset.filename,dataset.csv,'text/csv');toast(`${dataset.name} CSV downloaded.`);} return; }
+  if (action === 'research-export') { const dataset=getDataset(actionButton.dataset.dataset); if(!dataset)return; const asset=actionButton.dataset.asset||'asset_a'; const rows=dataset.csv.trim().split(/\r?\n/).slice(1).map(line=>line.split(',')); const prices=rows.map(row=>Number(row[dataset.columns.indexOf(asset)])); const metrics=calculateReturnRisk(prices); const report={dataset:dataset.name,asset,synthetic:true,annualization:'252 trading days',methodology:'Historical daily simple returns; arithmetic annualized return; sample volatility; historical 95% VaR and ES as positive loss magnitudes.',metrics}; downloadFile(`quantcamp-${asset}-risk-report.json`,JSON.stringify(report,null,2)); toast('Research analytics report exported.'); return; }
+  if (action === 'project-save-submission') { const id=actionButton.dataset.id; const report=document.querySelector(`[data-project-report="${id}"]`)?.value||''; const artifact=document.querySelector(`[data-project-artifact="${id}"]`)?.value||''; if(!report.trim()){toast('Add a research summary before saving.','info');return;} store.saveProjectSubmission(id,{report:report.trim(),artifact:artifact.trim()}); const detail=document.getElementById('project-detail'); if(detail) detail.innerHTML=projectDetail(id,store.get()); toast('Project submission saved in this browser.'); return; }
+  if (action === 'project-export-submission') { const id=actionButton.dataset.id; const submission=store.get().projectSubmissions?.[id]; if(!submission){toast('Save a submission before exporting.','info');return;} downloadFile(`quantcamp-${id}-submission.json`,JSON.stringify({projectId:id,...submission,milestones:store.get().projectProgress?.[id]||[]},null,2)); toast('Submission export prepared.'); return; }
   if (action === 'reference-copy') { await copyText(referenceItems[Number(actionButton.dataset.index)]?.formula || ''); return; }
   if (action === 'tutor-starter') { const starter = tutorStarters[Number(actionButton.dataset.index)]; const field = document.getElementById('tutor-input'); if (starter && field) { field.value = starter[1]; field.focus(); } return; }
   if (action === 'tutor-clear') { store.clearTutorMessages(); renderCurrent(); toast('Tutor conversation cleared.'); return; }
@@ -488,6 +494,8 @@ document.addEventListener('click', event => {
 
 document.addEventListener('change', event => {
   if(event.target.matches('[data-project-step]')) store.setProjectStep(event.target.dataset.project,Number(event.target.dataset.projectStep),event.target.checked);
+  if(event.target.id==='research-dataset'){const target=document.getElementById('dataset-explorer');if(target)target.innerHTML=datasetExplorerMarkup(event.target.value);}
+  if(event.target.id==='research-asset'){const dataset=getDataset('market-prices');const rows=dataset.csv.trim().split(/\r?\n/).slice(1).map(line=>line.split(','));const prices=rows.map(row=>Number(row[dataset.columns.indexOf(event.target.value)]));const target=document.getElementById('return-risk-results');if(target)target.innerHTML=returnRiskMarkup(prices,event.target.value);const exportButton=document.querySelector('[data-action="research-export"]');if(exportButton)exportButton.dataset.asset=event.target.value;}
   if(event.target.id==='reference-search'){const q=event.target.value.toLowerCase();document.querySelectorAll('.reference-item').forEach(el=>el.classList.toggle('hidden',!el.dataset.search.includes(q)));}
 });
 

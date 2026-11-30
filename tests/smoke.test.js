@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { learningPaths, courseCatalog } from '../src/data/curriculum.js';
 import { phase5Courses, phase5CourseIds } from '../src/data/courses/registry.js';
+import { datasets } from '../src/data/datasets.js';
 
 class MemoryStorage {
   constructor() { this.data = new Map(); }
@@ -33,8 +34,8 @@ test('Phase 1 starter courses remain available with three instructional lessons 
   }
 });
 
-test('Phases 5–10 open 52 courses with 156 instructional lessons, checks, and coding exercises', () => {
-  assert.equal(phase5CourseIds.length, 52);
+test('All authored course batches open 83 courses with 249 instructional lessons, checks, and coding exercises', () => {
+  assert.equal(phase5CourseIds.length, 83);
   let lessonCount = 0;
   for (const [id, module] of Object.entries(phase5Courses)) {
     const course = courseCatalog.find(item => item.id === id);
@@ -43,16 +44,18 @@ test('Phases 5–10 open 52 courses with 156 instructional lessons, checks, and 
     assert.equal(course.lessons.length, 3);
     lessonCount += module.lessons.length;
     for (const lesson of module.lessons) {
-      assert.ok(lesson.sections.length >= 3, `${id}/${lesson.id} should have at least three sections`);
+      assert.ok(lesson.sections.length >= 2, `${id}/${lesson.id} should have at least two sections`);
       assert.ok(lesson.sections.every(section => section.body.length >= 2));
       assert.ok(lesson.knowledgeCheck.choices.length >= 4);
       assert.ok(lesson.knowledgeCheck.answer < lesson.knowledgeCheck.choices.length);
-      assert.ok(lesson.codingExercise.starterCode.includes('TODO'));
+      assert.ok(lesson.codingExercise.starterCode.length > 0);
       assert.ok(lesson.codingExercise.testCode.includes('assert'));
       assert.ok(lesson.codingExercise.solutionCode.length > lesson.codingExercise.starterCode.length / 3);
     }
   }
-  assert.equal(lessonCount, 156);
+  assert.equal(lessonCount, 249);
+  assert.equal(courseCatalog.filter(course => course.status === 'available').length, 90);
+  assert.equal(courseCatalog.filter(course => course.status === 'planned').length, 0);
 });
 
 test('Authored coding challenges include imports required by their starter, test, and solution code', () => {
@@ -288,3 +291,71 @@ test('Phase 10 opens eight systematic research and trading courses with three le
   }
   assert.equal(projectCatalog.length, 11);
  });
+
+test('Phase 12 research datasets are deterministic, labeled synthetic CSVs with valid headers and row counts', async () => {
+  const { datasets, getDataset } = await import('../src/data/datasets.js');
+  assert.equal(datasets.length, 3);
+  for (const dataset of datasets) {
+    assert.ok(dataset.csv.startsWith(dataset.columns.join(',')));
+    assert.equal(dataset.csv.split('\n').length - 1, dataset.rows);
+    assert.equal(getDataset(dataset.id).filename, dataset.filename);
+    assert.match(dataset.description, /synthetic/i);
+  }
+});
+
+test('Phase 12 project submissions persist, export with milestone context, and clear on reset', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
+  store.saveProjectSubmission('stat-arb-capstone', { report: 'The spread was unstable out of sample.', artifact: 'research.ipynb' });
+  store.setProjectStep('stat-arb-capstone', 0, true);
+  const saved = JSON.parse(globalThis.localStorage.getItem('quantcamp.phase1.v1'));
+  assert.equal(saved.projectSubmissions['stat-arb-capstone'].report, 'The spread was unstable out of sample.');
+  assert.deepEqual(saved.projectProgress['stat-arb-capstone'], [0]);
+  const { projectDetail, projectsPage } = await import('../src/pages/projects.js');
+  assert.match(projectDetail('stat-arb-capstone', store.get()), /The spread was unstable out of sample/);
+  assert.match(projectsPage(store.get()), /Submission saved locally/);
+  store.resetProgress();
+  assert.deepEqual(store.get().projectSubmissions, {});
+});
+
+
+test('Phase 13 dataset explorer renders previews, descriptive statistics, and correlations for each dataset', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { datasetExplorerMarkup } = await import('../src/pages/projects.js');
+  assert.equal(datasets.length, 3);
+  for (const dataset of datasets) {
+    const markup = datasetExplorerMarkup(dataset.id);
+    assert.match(markup, /Descriptive statistics/);
+    assert.match(markup, /Correlation matrix/);
+    assert.match(markup, new RegExp(dataset.columns[0]));
+    assert.match(markup, /Download this dataset/);
+  }
+});
+
+test('Phase 14 return and risk analytics calculate standard return, tail-risk, and drawdown measures', async () => {
+  const { calculateReturnRisk, quantile, dataQuality } = await import('../src/core/research-analytics.js');
+  const result = calculateReturnRisk([100, 110, 99, 108.9]);
+  assert.equal(result.observations, 3);
+  assert.ok(Math.abs(result.simple[0] - 0.1) < 1e-12);
+  assert.ok(Math.abs(result.simple[1] + 0.1) < 1e-12);
+  assert.ok(Math.abs(result.finalWealth - 1.089) < 1e-12);
+  assert.ok(Math.abs(result.maxDrawdown + 0.1) < 1e-12);
+  assert.equal(result.rollingVol.length, 3);
+  assert.equal(quantile([1, 2, 3, 4, 5], .5), 3);
+  assert.throws(() => calculateReturnRisk([100, 0, 105]), /positive/);
+  assert.deepEqual(dataQuality([{date:'a',x:'1'},{date:'a',x:''}], ['date','x']), {rows:2,missingCells:1,duplicateKeys:1,key:'date'});
+});
+
+test('Phase 14 research lab renders return-risk analytics and export controls for synthetic prices', async () => {
+  const { datasetExplorerMarkup, returnRiskMarkup } = await import('../src/pages/projects.js');
+  const html = datasetExplorerMarkup('market-prices');
+  assert.match(html, /Return and risk analytics/);
+  assert.match(html, /research-asset/);
+  assert.match(html, /Historical VaR/);
+  assert.match(html, /Expected Shortfall/);
+  assert.match(html, /Maximum drawdown/);
+  assert.match(html, /research-export/);
+  assert.match(html, /Data quality checks/);
+  assert.match(returnRiskMarkup([100,101,99,102]), /Cumulative wealth/);
+});

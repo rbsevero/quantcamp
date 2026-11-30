@@ -6,6 +6,7 @@ import { phase7Courses as statisticsAndMarketsCourses } from './phase7-statistic
 import { phase8Courses as advancedFinanceCourses } from './phase8-advanced-finance.js';
 import { phase9Courses as riskResearchCourses } from './phase9-risk-research.js';
 import { phase10Courses as systematicResearchCourses } from './phase10-systematic-research.js';
+import { curriculumCompletionCourses } from './phase14-curriculum-completion.js';
 
 export const phase5Courses = {
   ...priorityCoreCourses,
@@ -13,7 +14,8 @@ export const phase5Courses = {
   ...statisticsAndMarketsCourses,
   ...advancedFinanceCourses,
   ...riskResearchCourses,
-  ...systematicResearchCourses
+  ...systematicResearchCourses,
+  ...curriculumCompletionCourses
 };
 
 export const phase5CourseIds = Object.keys(phase5Courses);
