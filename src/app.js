@@ -10,7 +10,7 @@ import { progressPage } from './pages/progress.js';
 import { profilePage } from './pages/profile.js';
 import { practicePage, renderPracticeQuestion, submitPractice, practiceHint, nextPractice } from './pages/practice.js';
 import { playgroundPage } from './pages/playground.js';
-import { projectsPage, projectDetail } from './pages/projects.js';
+import { projectsPage, projectDetail, projectStarterCode } from './pages/projects.js';
 import { examsPage, examQuestionMarkup, bank as examBank } from './pages/exams.js';
 import { gradeNumericAnswer, gradeWrittenAnswer, buildExamDiagnostics } from './core/exam-grading.js';
 import { libraryPage, refs as referenceItems } from './pages/library.js';
@@ -134,6 +134,7 @@ const pyExamples = {
 };
 function setupPlayground(){
  const code=document.getElementById('python-code'); if(!code)return;
+ const projectCode=localStorage.getItem('quantcamp.python.code'); if(projectCode){code.value=projectCode;localStorage.removeItem('quantcamp.python.code');}
  document.getElementById('py-example')?.addEventListener('change',e=>{code.value=pyExamples[e.target.value]||pyExamples.returns;});
  document.getElementById('py-load')?.addEventListener('click',loadPythonRuntime);
  document.getElementById('py-run')?.addEventListener('click',runPythonCode);
@@ -408,6 +409,8 @@ document.addEventListener('click', async (event) => {
   if (!actionButton) return;
   const action = actionButton.dataset.action;
   if (action === 'project-open') { const detail=document.getElementById('project-detail'); if(detail) detail.innerHTML=projectDetail(actionButton.dataset.id,store.get()); return; }
+  if (action === 'project-copy-code') { await copyText(projectStarterCode(actionButton.dataset.id)); return; }
+  if (action === 'project-load-code') { const code=projectStarterCode(actionButton.dataset.id); if(code){localStorage.setItem('quantcamp.python.code',code);navigate('playground');} return; }
   if (action === 'reference-copy') { await copyText(referenceItems[Number(actionButton.dataset.index)]?.formula || ''); return; }
   if (action === 'tutor-starter') { const starter = tutorStarters[Number(actionButton.dataset.index)]; const field = document.getElementById('tutor-input'); if (starter && field) { field.value = starter[1]; field.focus(); } return; }
   if (action === 'tutor-clear') { store.clearTutorMessages(); renderCurrent(); toast('Tutor conversation cleared.'); return; }

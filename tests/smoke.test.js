@@ -33,8 +33,8 @@ test('Phase 1 starter courses remain available with three instructional lessons 
   }
 });
 
-test('Phases 5–9 open 44 courses with 132 instructional lessons, checks, and coding exercises', () => {
-  assert.equal(phase5CourseIds.length, 44);
+test('Phases 5–10 open 52 courses with 156 instructional lessons, checks, and coding exercises', () => {
+  assert.equal(phase5CourseIds.length, 52);
   let lessonCount = 0;
   for (const [id, module] of Object.entries(phase5Courses)) {
     const course = courseCatalog.find(item => item.id === id);
@@ -52,7 +52,7 @@ test('Phases 5–9 open 44 courses with 132 instructional lessons, checks, and c
       assert.ok(lesson.codingExercise.solutionCode.length > lesson.codingExercise.starterCode.length / 3);
     }
   }
-  assert.equal(lessonCount, 132);
+  assert.equal(lessonCount, 156);
 });
 
 test('Authored coding challenges include imports required by their starter, test, and solution code', () => {
@@ -261,3 +261,30 @@ test('Phase 9 opens eight advanced risk and performance courses with three lesso
     assert.equal(phase5Courses[id]?.lessons.length, 3, `${id} should have three lessons`);
   }
 });
+
+
+test('Phase 10 opens eight systematic research and trading courses with three lessons each', () => {
+  const phase10Ids = ['statistical-arbitrage','mean-reversion','momentum-strategies','factor-models','pairs-trading','research-portfolio-optimization','backtesting-strategies','transaction-costs'];
+  for (const id of phase10Ids) {
+    assert.equal(courseCatalog.find(course => course.id === id)?.status, 'available', `${id} should be available`);
+    assert.equal(phase5Courses[id]?.lessons.length, 3, `${id} should have three lessons`);
+  }
+});
+
+ test('Phase 11 includes six integrated quantitative research capstones with starter templates and rubrics', async () => {
+  const { projectCatalog, projectStarterCode, projectDetail } = await import('../src/pages/projects.js');
+  const ids = ['stat-arb-capstone','momentum-capstone','factor-capstone','event-backtest-capstone','execution-cost-capstone','strategy-review-capstone'];
+  for (const id of ids) {
+    const project = projectCatalog.find(item => item.id === id);
+    assert.ok(project, `${id} should be registered`);
+    assert.ok(project.steps.length >= 5, `${id} should have a substantive workflow`);
+    assert.ok(project.deliverables.length >= 3, `${id} should define deliverables`);
+    assert.equal(project.rubric.reduce((sum, row) => sum + row[1], 0), 100);
+    assert.ok(projectStarterCode(id).length > 100, `${id} should have a starter template`);
+    const html = projectDetail(id, { projectProgress: {} });
+    assert.match(html, /Research brief/);
+    assert.match(html, /Python starter template/);
+    assert.match(html, /Copy starter code/);
+  }
+  assert.equal(projectCatalog.length, 11);
+ });
