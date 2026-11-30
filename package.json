@@ -1,0 +1,11 @@
+{
+  "name": "quantcamp",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "serve:static": "python3 -m http.server 8000",
+    "test": "node --test"
+  }
+}
