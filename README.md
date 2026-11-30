@@ -1,83 +1,133 @@
-# QuantCamp — Phase 4 MVP
+# QuantCamp — Phase 9 MVP
 
-QuantCamp is a modular, browser-based quantitative finance learning platform. The frontend stores course progress, practice history, profile preferences, and tutor conversation history in browser `localStorage`. An optional Node.js server provides a server-side AI Tutor proxy.
+QuantCamp is a modular, browser-based quantitative finance learning platform. Phases 5–9 expand the course catalog with substantive mathematics, probability, statistics, stochastic modeling, derivatives pricing, simulation, and financial risk content. The platform includes executable Python assessments, richer mock examinations, and a structured course-authoring workflow.
+
+## Phase 9 at a glance
+
+- 7 learning paths and 90 mapped courses remain in the catalog.
+- 51 courses now have authored instructional content: the original 7 starter courses plus 44 additional courses across Phases 5–9.
+- Phase 5 opened 12 priority quantitative-finance courses; Phase 6 added 8 mathematical and probabilistic prerequisites; Phase 7 added 8 statistics and systematic-research courses; Phase 8 added 8 applied finance courses; Phase 9 adds 8 advanced risk and performance courses. The new-course registry contains 44 modules, 132 instructional lessons, 132 knowledge checks, 132 executable Python challenges, and 132 reference solutions. Including the original 7 starter courses, the platform now contains 153 lessons.
+- Mock exams support multiple choice, numeric answers with absolute tolerances, written responses with transparent keyword rubrics, and executable Python questions.
+- Timed exams include a countdown and submit a diagnostic report with topic-level scores.
+- Lesson completion, knowledge checks, coding attempts, practice attempts, and exam history persist in browser `localStorage`.
+
+## Course modules opened in Phases 5–9
+
+1. Multivariable Calculus
+2. Linear Algebra
+3. Probability Distributions
+4. Statistical Inference
+5. Time Series Analysis
+6. Stochastic Processes
+7. Brownian Motion
+8. Stochastic Calculus
+9. Black–Scholes Model
+10. Monte Carlo Simulation
+11. Value at Risk
+12. Financial Risk Management
+
+Phase 7 added Hypothesis Testing, Regression Analysis, Bayesian Statistics, Multivariate Statistics, Financial Time Series, Statistical Computing, Machine Learning for Trading, and Algorithmic Trading. Phase 8 added Options, Portfolio Theory, Geometric Brownian Motion, Interest Rate Modeling, Credit Risk Modeling, Numerical Methods in Finance, Value at Risk, and Stress Testing. Phase 9 adds Expected Shortfall, Liquidity Risk, Operational Risk, Scenario Analysis, Credit Scoring, Counterparty Risk, Financial Risk Modeling, and Risk-Adjusted Performance Evaluation. Each newly opened course has three lessons. Lessons include detailed explanations, formulas, worked applications, assumptions or limitations, a concept check, and a Python coding challenge.
 
 ## Requirements
 
 - Node.js 18 or later (Node 20+ recommended)
 - A modern browser
-- Internet access for Pyodide runtime/package loading and live AI Tutor requests
-- Optional: an OpenAI API key for live AI Tutor responses. API usage is billed separately from ChatGPT subscriptions.
+- Internet access for the first Pyodide runtime and scientific-package download
+- Optional: an OpenAI API key for live AI Tutor responses (billed separately from ChatGPT subscriptions)
 
-## Run the app
+## Run locally
 
 ```bash
+npm install
 npm start
 ```
 
 Open <http://localhost:8000>.
 
-The Node server serves the static application and provides `/api/status` and `/api/tutor`. You can still serve the frontend with `npm run serve:static`, but the tutor will correctly report that its API server is unavailable.
+The Node server serves the application and exposes `/api/status` and `/api/tutor`. The AI Tutor requires a server-side API key. The Python Playground and lesson coding challenges run locally in the browser through Pyodide; they do not require the Node API endpoint.
 
-## Enable live AI Tutor
+## Deploy from GitHub
+
+The repository can be stored and versioned on GitHub. For the complete Phase 9 application, deploy it as a Node.js web service (for example, through Render) rather than GitHub Pages alone. GitHub Pages hosts static files and cannot run `server.mjs`, so the `/api/status` and `/api/tutor` endpoints would not be available there.
+
+Typical web-service settings:
+
+- Build command: `npm install`
+- Start command: `npm start`
+- Environment: `HOST=0.0.0.0`
+- Let the host inject its `PORT` environment variable.
+- Add `OPENAI_API_KEY` and an `OPENAI_MODEL` identifier that is actually enabled for your API account only when enabling live Tutor responses. QuantCamp intentionally does not guess a default model ID.
+
+Keep `.env` out of Git. The repository includes `.env.example` as a template. The Node service serves both the browser app and its `/api` endpoints from the same origin.
+
+## Enable the AI Tutor
 
 1. Copy `.env.example` to `.env`.
-2. Add your API key to `OPENAI_API_KEY`.
-3. Optionally change `OPENAI_MODEL` and `PORT`.
+2. Set `OPENAI_API_KEY` to your API key.
+3. Optionally set `OPENAI_MODEL`, `PORT`, and `HOST`.
 4. Restart with `npm start`.
 
-Example `.env`:
+Example:
 
 ```env
 OPENAI_API_KEY=your_api_key_here
-OPENAI_MODEL=gpt-6.2-astra
+OPENAI_MODEL=your-available-model-id
 PORT=8000
 HOST=127.0.0.1
 ```
 
-**Security:** `.env` is excluded from Git. The API key is read only by the Node server and is never included in browser JavaScript. Do not commit `.env`, expose the server publicly without authentication and production hardening, or paste secrets into the Tutor. AI Tutor requests send the learner's message, selected tutoring mode, optional context, and up to eight recent conversation turns to the configured provider. The development server binds to `127.0.0.1` by default, blocks dotfiles from static serving, and includes basic per-IP throttling and request-size limits. Production deployment still needs robust authentication, abuse controls, monitoring, HTTPS, and secret management.
+Do not commit `.env`. For Render or another container host, set `HOST=0.0.0.0` and use the platform-provided `PORT` environment variable. Do not expose the development server publicly without production hardening.
 
-## Phase 4 features
+## Course authoring
 
-### Adaptive roadmap
+Course content is separated from the page components and assessment runner. The data registry is `src/data/courses/registry.js`; the priority course modules are under `src/data/courses/`.
 
-- Seven-domain skills self-assessment.
-- Career-aware recommendations for Quantitative Analyst, Quantitative Researcher, Quantitative Developer, and Quantitative Risk Analyst tracks.
-- Practice evidence is blended with self-ratings when at least two relevant attempts exist.
-- A four-week study outline uses the learner's weekly study-hour target.
-- Evidence source is labeled; fallback scores are explicitly identified as estimates based on the selected learning level.
+- `schemas/course-module.schema.json` describes the expected module shape.
+- `src/data/courses/course-template.js` is a starter authoring template.
+- `docs/course-authoring.md` explains how to author, register, and validate new modules.
+- `scripts/validate-courses.mjs` checks catalog registration, lesson structure, checks, coding tests, and reference solutions.
 
-### AI Tutor
+To add a curriculum batch, create a course-content module under `src/data/courses/`, import it in `registry.js`, and use the stable course ID already defined in `src/data/curriculum.js`. New page-specific code should not be necessary for ordinary course additions.
 
-- Teaching modes: explain, derive, hint only, debug Python, solution review, and quiz.
-- The Tutor UI never fabricates responses or displays canned messages as AI output.
-- Live responses require the optional server-side API key configuration.
-- Tutor chat history is stored locally, with a bounded recent history sent to the server for context. The Responses request sets `store: false` so the generated response is not stored for later API retrieval; this does not replace reviewing your provider organization's data-handling terms.
+## Validation commands
+
+```bash
+npm test
+npm run validate:courses
+```
+
+All 132 reference solutions in the new-course registry were executed against their matching Python assertions in a local Python validation run (Phase 9: 24/24; Phase 8: 24/24; Phases 5–7: 84/84). The Node test suite and course validator also pass. A full browser end-to-end test with the deployed Pyodide runtime remains a separate release check. In the browser, learner code executes with Pyodide. First-time runtime setup requires an internet connection.
+
+## Mock examinations
+
+- Randomized question selection by topic and question count.
+- Practice mode or timed mode (10, 20, 30, or 45 minutes).
+- Multiple-choice grading.
+- Numeric answer validation with question-specific absolute tolerance.
+- Written-answer partial credit using visible keyword criteria. This is a simple rubric, not semantic or AI grading.
+- Python coding submission executed in Pyodide with executable assertions.
+- Topic-level diagnostic score and attempt history.
 
 ## Architecture
 
 - `index.html`, `styles.css`: application shell and design system
-- `server.mjs`: built-in Node HTTP server, static file serving, status endpoint, and AI proxy
-- `src/app.js`: hash router, UI rendering, and delegated interactions
+- `server.mjs`: Node HTTP server, static files, AI Tutor status and proxy
+- `src/app.js`: hash router, delegated interactions, Pyodide execution, mock exam orchestration
 - `src/core/store.js`: browser persistence
 - `src/core/adaptive.js`: deterministic recommendation and readiness-scoring logic
-- `src/data/curriculum.js`: seven paths and 90 mapped courses
-- `src/pages/`: dashboard, courses, lessons, Practice Lab, Python Playground, projects, exams, library, profile, progress, roadmap, and Tutor
-- `tests/`: automated Node tests
+- `src/data/curriculum.js`: seven learning paths and 90 course catalog entries
+- `src/data/courses/`: structured lesson modules and registry
+- `src/pages/`: dashboard, paths, courses, lessons, Practice Lab, Python Playground, projects, exams, library, profile, progress, roadmap, and Tutor
+- `schemas/`, `docs/`, `scripts/`: course schema, authoring guide, and validation utility
+- `tests/`: automated Node test suite
 
-## Data and learning limitations
+## Important limitations and future work
 
-- This is a single-user local MVP. It has no authentication, database, cloud sync, or multi-device profile.
-- Self-ratings and a small question bank are not a validated psychometric assessment. Readiness scores are advisory planning indicators, not proof of professional competence.
-- Practice evidence is limited by the small current question bank and may not represent full subject mastery.
-- The AI Tutor can make mistakes. Verify mathematical derivations, model assumptions, code, and important financial interpretations.
-- The Python Playground uses browser-based Pyodide. It is not a hardened server-side code sandbox. Avoid executing untrusted code.
-- The app's current mock exams are multiple-choice starter assessments. Full timed examinations and written derivation grading remain future work.
-
-## Tests
-
-```bash
-npm test
-```
-
-Phase 4 tests cover curriculum integrity, local persistence, adaptive recommendation ranking, roadmap and Tutor rendering, and the unconfigured Tutor server response.
+- This remains a single-browser learner workspace. It does not yet have authentication, cloud database storage, cross-device sync, or multi-user course administration.
+- Browser-based Python execution is a learner-side convenience, not a hardened multi-tenant sandbox. Avoid running untrusted code. A production platform should isolate user code in a separate execution service with strict quotas and network/filesystem controls.
+- Written mock-exam responses currently use a transparent keyword rubric for partial credit. They are not reviewed semantically and are not AI graded.
+- The question bank is a growing authored set, not a validated psychometric assessment. Scores are learning diagnostics, not professional certification.
+- The 20 Phase 5–6 courses are substantive starter modules with three lessons each. The remaining catalog courses still require their own full lesson sequences and assessments.
+- Study hours remain a profile target, not an automatically measured timer.
+- AI Tutor output may contain errors. Verify derivations, code, assumptions, and financial interpretations.
+- Production deployment should add authentication, database persistence, backups, monitoring, rate limiting at the edge, stronger abuse protections, accessibility review, and security review.

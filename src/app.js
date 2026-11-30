@@ -12,6 +12,7 @@ import { practicePage, renderPracticeQuestion, submitPractice, practiceHint, nex
 import { playgroundPage } from './pages/playground.js';
 import { projectsPage, projectDetail } from './pages/projects.js';
 import { examsPage, examQuestionMarkup, bank as examBank } from './pages/exams.js';
+import { gradeNumericAnswer, gradeWrittenAnswer, buildExamDiagnostics } from './core/exam-grading.js';
 import { libraryPage, refs as referenceItems } from './pages/library.js';
 import { roadmapPage } from './pages/roadmap.js';
 import { tutorPage, starters as tutorStarters } from './pages/tutor.js';
@@ -118,9 +119,13 @@ async function copyText(text) {
 
 
 let pyodideInstance = null;
+let activePythonOutputId = 'python-output';
 let currentExam = null;
 let examIndex = 0;
 let examScore = 0;
+let examTimer = null;
+let examResponses = [];
+let examDeadline = null;
 const pyExamples = {
   returns: 'import numpy as np\n\nprices = np.array([100, 102, 101, 105, 108], dtype=float)\nreturns = prices[1:] / prices[:-1] - 1\nprint("Daily returns:", returns)\nprint("Mean return:", returns.mean())\nprint("Volatility:", returns.std(ddof=1))',
   bond: 'import numpy as np\n\nface = 1000\ncoupon = 0.05 * face\nyield_rate = 0.06\nn = 3\nprice = sum(coupon / (1 + yield_rate)**t for t in range(1, n+1)) + face / (1 + yield_rate)**n\nprint(f"Bond price: ${price:,.2f}")',
@@ -137,24 +142,89 @@ function setupPlayground(){
  document.getElementById('py-save')?.addEventListener('click',()=>{localStorage.setItem('quantcamp.python.code',code.value);document.getElementById('python-output').textContent='Code saved in this browser.';});
  document.getElementById('py-restore')?.addEventListener('click',()=>{const saved=localStorage.getItem('quantcamp.python.code');if(saved){code.value=saved;document.getElementById('python-output').textContent='Saved code loaded.';}else document.getElementById('python-output').textContent='No saved code was found.';});
 }
+async function ensurePythonRuntime(outputId = 'python-output'){
+ activePythonOutputId = outputId;
+ const status=document.getElementById('py-status');
+ if(pyodideInstance){if(status)status.textContent='Runtime ready';return pyodideInstance;}
+ if(status)status.textContent='Loading…';
+ const output=document.getElementById(outputId);
+ if(output)output.textContent='Downloading Pyodide runtime and scientific packages…';
+ if(!window.loadPyodide){await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js';script.onload=resolve;script.onerror=()=>reject(new Error('Could not load Pyodide. Check your internet connection or CDN access.'));document.head.append(script);});}
+ try {
+  pyodideInstance=await window.loadPyodide({stdout:t=>{const el=document.getElementById(activePythonOutputId);if(el)el.textContent+=(el.textContent? '\n':'')+t;},stderr:t=>{const el=document.getElementById(activePythonOutputId);if(el)el.textContent+=(el.textContent? '\n':'')+'[stderr] '+t;}});
+  if(status)status.textContent='Installing scientific packages…';
+  await pyodideInstance.loadPackage(['numpy','pandas','scipy','matplotlib']);
+  if(status)status.textContent='Runtime ready';
+  if(output)output.textContent='Python runtime ready.';
+  return pyodideInstance;
+ } catch(error) {
+  // Permit a clean retry when runtime initialization or package loading fails.
+  pyodideInstance=null;
+  if(status)status.textContent='Load failed';
+  throw error;
+ }
+}
 async function loadPythonRuntime(){
- const status=document.getElementById('py-status'), output=document.getElementById('python-output'); if(!status||!output)return;
- if(pyodideInstance){status.textContent='Runtime ready';return;}
- status.textContent='Loading…'; output.textContent='Downloading Pyodide runtime and scientific packages…';
- try{
-  if(!window.loadPyodide){await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js';script.onload=resolve;script.onerror=()=>reject(new Error('Could not load Pyodide. Check your internet connection or CDN access.'));document.head.append(script);});}
-  pyodideInstance=await window.loadPyodide({stdout:t=>{const el=document.getElementById('python-output');if(el)el.textContent+=(el.textContent?'\n':'')+t;},stderr:t=>{const el=document.getElementById('python-output');if(el)el.textContent+=(el.textContent?'\n':'')+'[stderr] '+t;}});
-  status.textContent='Installing scientific packages…'; await pyodideInstance.loadPackage(['numpy','pandas','scipy','matplotlib']);
-  status.textContent='Runtime ready'; output.textContent='Python is ready. NumPy is available. Run your code.';
- }catch(error){status.textContent='Load failed';output.textContent=String(error.message||error);pyodideInstance=null;}
+ const output=document.getElementById('python-output');
+ if(!output)return;
+ try{await ensurePythonRuntime('python-output');output.textContent='Python is ready. NumPy, Pandas, SciPy, and Matplotlib are available.';}
+ catch(error){const status=document.getElementById('py-status');if(status)status.textContent='Load failed';output.textContent=String(error.message||error);pyodideInstance=null;}
 }
 async function runPythonCode(){
  const code=document.getElementById('python-code'),output=document.getElementById('python-output');if(!code||!output)return;
  if(!pyodideInstance){output.textContent='Load the Python runtime first.';return;}
- output.textContent='';const btn=document.getElementById('py-run');btn.disabled=true;btn.textContent='Running…';
+ activePythonOutputId='python-output';output.textContent='';const btn=document.getElementById('py-run');btn.disabled=true;btn.textContent='Running…';
  try{await pyodideInstance.runPythonAsync(code.value);if(!output.textContent)output.textContent='Code executed successfully (no printed output).';}
  catch(error){output.textContent=`${error.name||'PythonError'}: ${error.message||error}`;}
  finally{btn.disabled=false;btn.textContent='▶ Run code';}
+}
+function checkLessonKnowledge(courseId, lessonId){
+ const course=getCourse(courseId),lesson=course?.lessons.find(item=>item.id===lessonId),check=lesson?.knowledgeCheck;
+ const selected=document.querySelector(`input[name="lesson-check-${lessonId}"]:checked`);
+ const feedback=document.getElementById(`lesson-check-feedback-${lessonId}`);
+ if(!check||!feedback)return;
+ if(!selected){feedback.className='assessment-feedback is-wrong';feedback.textContent='Choose an answer before checking.';return;}
+ const correct=Number(selected.value)===check.answer;
+ store.recordLessonCheck({courseId,lessonId,correct,at:new Date().toISOString()});
+ feedback.className=`assessment-feedback ${correct?'is-correct':'is-wrong'}`;
+ feedback.innerHTML=`<strong>${correct?'Correct.':'Not quite.'}</strong> ${escapeHtml(check.explanation)}`;
+}
+function resetLessonCode(courseId, lessonId){
+ const lesson=getCourse(courseId)?.lessons.find(item=>item.id===lessonId);
+ const editor=document.getElementById(`lesson-code-${lessonId}`),out=document.getElementById(`lesson-code-output-${lessonId}`);
+ if(editor&&lesson?.codingExercise){editor.value=lesson.codingExercise.starterCode;if(out)out.textContent='Editor reset to the starter code.';}
+}
+function showLessonCodeHint(courseId, lessonId){
+ const lesson=getCourse(courseId)?.lessons.find(item=>item.id===lessonId),out=document.getElementById(`lesson-code-output-${lessonId}`);
+ if(out&&lesson?.codingExercise)out.textContent=`Hint: ${lesson.codingExercise.hint}`;
+}
+function showLessonCodeSolution(courseId, lessonId){
+ const lesson=getCourse(courseId)?.lessons.find(item=>item.id===lessonId);
+ const prior=(store.get().codingAttempts||[]).some(item=>item.courseId===courseId&&item.lessonId===lessonId);
+ const editor=document.getElementById(`lesson-code-${lessonId}`),out=document.getElementById(`lesson-code-output-${lessonId}`);
+ if(!prior){toast('Try the exercise at least once before revealing the solution.','info');return;}
+ if(editor&&lesson?.codingExercise){editor.value=lesson.codingExercise.solutionCode; if(out)out.textContent='Reference solution loaded. Study the implementation, then run it to validate the result.';}
+}
+async function runLessonChallenge(courseId, lessonId){
+ const course=getCourse(courseId),lesson=course?.lessons.find(item=>item.id===lessonId),exercise=lesson?.codingExercise;
+ const editor=document.getElementById(`lesson-code-${lessonId}`),output=document.getElementById(`lesson-code-output-${lessonId}`),button=document.querySelector(`[data-action="run-lesson-code"][data-lesson="${lessonId}"]`);
+ if(!exercise||!editor||!output)return;
+ if(button){button.disabled=true;button.textContent='Loading / running…';}
+ output.textContent='';
+ try{
+  await ensurePythonRuntime(`lesson-code-output-${lessonId}`);
+  activePythonOutputId=`lesson-code-output-${lessonId}`;
+  await pyodideInstance.runPythonAsync(`${editor.value}\n\n# QuantCamp automated validation\n${exercise.testCode}\nprint("PASS: all validation checks passed")`);
+  if(!output.textContent.includes('PASS:'))output.textContent+='\nChallenge executed successfully.';
+  store.recordCodingAttempt({courseId,lessonId,correct:true,at:new Date().toISOString()});
+  const solutionButton=document.querySelector(`[data-action="lesson-code-solution"][data-lesson="${lessonId}"]`);if(solutionButton)solutionButton.disabled=false;
+  toast('Coding challenge passed.');
+ }catch(error){
+  output.textContent+=(output.textContent?'\n':'')+`${error.name||'PythonError'}: ${error.message||error}`;
+  store.recordCodingAttempt({courseId,lessonId,correct:false,at:new Date().toISOString(),error:String(error.message||error).slice(0,300)});
+  const solutionButton=document.querySelector(`[data-action="lesson-code-solution"][data-lesson="${lessonId}"]`);if(solutionButton)solutionButton.disabled=false;
+ }
+ finally{if(button){button.disabled=false;button.textContent='Run & validate';}}
 }
 function setupTutor() {
   const status = document.getElementById('tutor-connection');
@@ -228,9 +298,108 @@ async function submitTutor(event) {
   }
 }
 
-function startExam(){const topic=document.getElementById('exam-topic')?.value||'all';const count=Number(document.getElementById('exam-count')?.value||6);let questions=examBank.filter(q=>topic==='all'||q.topic===topic);questions.sort(()=>Math.random()-.5);currentExam=questions.slice(0,Math.min(count,questions.length));examIndex=0;examScore=0;renderExamQuestion();}
-function renderExamQuestion(){const stage=document.getElementById('exam-stage');if(!stage||!currentExam)return;if(examIndex>=currentExam.length){const attempt={score:examScore,total:currentExam.length,date:new Date().toISOString()};store.recordExamAttempt(attempt);stage.innerHTML=`<div class="exam-result"><div class="eyebrow">ASSESSMENT COMPLETE</div><h2>${examScore} / ${currentExam.length}</h2><p>${Math.round(examScore/currentExam.length*100)}% correct. Review the explanations and revisit topics where you missed questions.</p><button class="button button-primary" id="exam-restart">Try again</button></div>`;return;}stage.innerHTML=examQuestionMarkup(currentExam[examIndex],examIndex,currentExam.length);}
-function submitExamAnswer(){const selected=document.querySelector('input[name="exam-answer"]:checked');const q=currentExam?.[examIndex];if(!selected||!q){toast('Select an answer first.','info');return;}const correct=Number(selected.value)===q.a;if(correct)examScore++;const feedback=document.getElementById('exam-feedback');feedback.innerHTML=`<div class="onboarding-note"><p><strong>${correct?'Correct.':'Not quite.'}</strong> ${q.why}</p></div><button class="button button-primary" id="exam-next">${examIndex+1===currentExam.length?'View results':'Next question →'}</button>`;document.getElementById('exam-submit').remove();document.querySelectorAll('input[name="exam-answer"]').forEach(x=>x.disabled=true);}
+function startExam(){
+ const topic=document.getElementById('exam-topic')?.value||'all';
+ const count=Number(document.getElementById('exam-count')?.value||5);
+ const mode=document.getElementById('exam-mode')?.value||'practice';
+ const minutes=Number(document.getElementById('exam-time-limit')?.value||20);
+ let questions=examBank.filter(q=>topic==='all'||q.topic===topic);
+ questions.sort(()=>Math.random()-.5);
+ questions=questions.slice(0,Math.min(count,questions.length));
+ if(!questions.length){toast('No questions are available for that topic.','info');return;}
+ if(examTimer){clearInterval(examTimer);examTimer=null;}
+ currentExam={questions,mode,minutes,startedAt:new Date().toISOString(),timedOut:false};
+ examIndex=0;examScore=0;examResponses=[];
+ examDeadline=mode==='timed'?Date.now()+minutes*60_000:null;
+ renderExamQuestion();
+ if(mode==='timed'){
+  updateExamTimer();
+  examTimer=setInterval(updateExamTimer,1000);
+ }
+}
+function updateExamTimer(){
+ if(!currentExam||currentExam.mode!=='timed'||!examDeadline)return;
+ const remaining=Math.max(0,Math.ceil((examDeadline-Date.now())/1000));
+ const display=document.getElementById('exam-time-remaining');
+ if(display){const mm=Math.floor(remaining/60),ss=remaining%60;display.textContent=`Time remaining: ${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}`;}
+ if(remaining<=0){currentExam.timedOut=true;finishExam(true);}
+}
+function renderExamQuestion(){
+ const stage=document.getElementById('exam-stage');if(!stage||!currentExam)return;
+ if(examIndex>=currentExam.questions.length){finishExam(false);return;}
+ stage.innerHTML=examQuestionMarkup(currentExam.questions[examIndex],examIndex,currentExam.questions.length,currentExam.mode);
+ if(currentExam.mode==='timed')updateExamTimer();
+}
+function recordExamResponse(score, feedback){
+ const q=currentExam?.questions[examIndex];if(!q)return;
+ const bounded=Math.max(0,Math.min(1,Number(score)||0));
+ examScore+=bounded;
+ examResponses.push({questionId:q.id,topic:q.topic,type:q.type,score:bounded,feedback});
+ const feedbackEl=document.getElementById('exam-feedback');
+ const submitButtons=['exam-submit','exam-code-submit'].map(id=>document.getElementById(id)).filter(Boolean);
+ submitButtons.forEach(button=>button.remove());
+ if(feedbackEl){
+  feedbackEl.innerHTML=`<div class="onboarding-note"><p><strong>${bounded>=0.999?'Full credit.':bounded>0?'Partial credit.':'No credit.'}</strong> ${escapeHtml(feedback)}</p></div><button class="button button-primary" id="exam-next">${examIndex+1===currentExam.questions.length?'View diagnostic report':'Next question →'}</button>`;
+ }
+ document.querySelectorAll('input[name="exam-answer"]').forEach(input=>input.disabled=true);
+ const numeric=document.getElementById('exam-numeric-answer');if(numeric)numeric.disabled=true;
+ const written=document.getElementById('exam-written-answer');if(written)written.disabled=true;
+ const code=document.getElementById('exam-code-answer');if(code)code.disabled=true;
+}
+function submitExamAnswer(){
+ const q=currentExam?.questions[examIndex];if(!q)return;
+ if(q.type==='mcq'){
+  const selected=document.querySelector('input[name="exam-answer"]:checked');
+  if(!selected){toast('Select an answer first.','info');return;}
+  const correct=Number(selected.value)===q.a;
+  recordExamResponse(correct?1:0,q.why);return;
+ }
+ if(q.type==='numeric'){
+  const field=document.getElementById('exam-numeric-answer');
+  if(!field||field.value.trim()===''){toast('Enter a numerical answer first.','info');return;}
+  const grade=gradeNumericAnswer(q,field.value);
+  if(!grade.valid){toast(grade.feedback,'info');return;}
+  recordExamResponse(grade.score,grade.feedback);return;
+ }
+ if(q.type==='written'){
+  const field=document.getElementById('exam-written-answer');
+  const grade=gradeWrittenAnswer(q,field?.value||'');
+  if(!grade.valid){toast(grade.feedback,'info');return;}
+  recordExamResponse(grade.score,grade.feedback);return;
+ }
+}
+async function submitExamCoding(){
+ const q=currentExam?.questions[examIndex];
+ const editor=document.getElementById('exam-code-answer'),output=document.getElementById('exam-code-output'),button=document.getElementById('exam-code-submit');
+ if(!q||q.type!=='coding'||!editor||!output)return;
+ button.disabled=true;button.textContent='Loading / running…';output.textContent='';
+ try{
+  await ensurePythonRuntime('exam-code-output');
+  activePythonOutputId='exam-code-output';
+  await pyodideInstance.runPythonAsync(`${editor.value}\n\n# QuantCamp hidden validation\n${q.testCode}\nprint("PASS: all tests passed")`);
+  output.textContent+='\nSubmission passed the executable checks.';
+  recordExamResponse(1,q.why);
+ }catch(error){
+  output.textContent+=(output.textContent?'\n':'')+`${error.name||'PythonError'}: ${error.message||error}`;
+  button.disabled=false;button.textContent='Run code & submit';
+ }
+}
+function finishExam(timedOut=false){
+ if(!currentExam)return;
+ if(examTimer){clearInterval(examTimer);examTimer=null;}
+ const questions=currentExam.questions;
+ const total=questions.length;
+ const topicScores=buildExamDiagnostics(questions,examResponses);
+ const durationSeconds=Math.max(0,Math.round((Date.now()-new Date(currentExam.startedAt).getTime())/1000));
+ const attempt={score:Number(examScore.toFixed(3)),total,date:new Date().toISOString(),mode:currentExam.mode,durationSeconds,timedOut,topicScores,responses:examResponses};
+ store.recordExamAttempt(attempt);
+ const stage=document.getElementById('exam-stage');
+ if(stage){
+  const percent=Math.round(examScore/total*100);
+  stage.innerHTML=`<div class="exam-result"><div class="eyebrow">${timedOut?'TIME EXPIRED · ':' '}ASSESSMENT DIAGNOSTIC</div><h2>${percent}% · ${examScore.toFixed(2)} / ${total} points</h2><p>${timedOut?'Time expired. ':'Assessment complete. '}Review topic-level performance and return to the relevant courses for reinforcement.</p><div class="exam-diagnostic">${topicScores.map(item=>`<div class="exam-diagnostic-card"><span class="muted-note">${escapeHtml(item.topic)}</span><strong>${item.percent}%</strong><small>${item.points.toFixed(2)} / ${item.total} points</small><div class="progress-track"><span style="width:${item.percent}%"></span></div></div>`).join('')}</div><div class="exam-feedback-list">${questions.map((q,index)=>{const response=examResponses.find(r=>r.questionId===q.id);return `<div class="practice-list-item"><span><strong>${index+1}. ${escapeHtml(q.topic)} · ${escapeHtml(q.type)}</strong><small>${response?Math.round(response.score*100)+'% credit':'Not answered'}</small></span><span>${response&&response.score>=0.999?'✓':response&&response.score>0?'Partial':'Review'}</span></div>`;}).join('')}</div><button class="button button-primary" id="exam-restart">Generate another assessment</button></div>`;
+ }
+ currentExam=null;examDeadline=null;
+}
 
 document.addEventListener('click', async (event) => {
   const routeButton = event.target.closest('[data-route]');
@@ -281,6 +450,11 @@ document.addEventListener('click', async (event) => {
     toast(store.get().bookmarks.includes(actionButton.dataset.course) ? 'Course bookmarked.' : 'Bookmark removed.');
     return;
   }
+  if (action === 'lesson-check') { checkLessonKnowledge(actionButton.dataset.course, actionButton.dataset.lesson); return; }
+  if (action === 'lesson-code-hint') { showLessonCodeHint(actionButton.dataset.course, actionButton.dataset.lesson); return; }
+  if (action === 'lesson-code-reset') { resetLessonCode(actionButton.dataset.course, actionButton.dataset.lesson); return; }
+  if (action === 'lesson-code-solution') { showLessonCodeSolution(actionButton.dataset.course, actionButton.dataset.lesson); return; }
+  if (action === 'run-lesson-code') { await runLessonChallenge(actionButton.dataset.course, actionButton.dataset.lesson); return; }
   if (action === 'copy-code') { await copyText(actionButton.dataset.code || ''); return; }
   if (action === 'clear-course-filters') {
     ['course-search','path-filter','level-filter','status-filter'].forEach(id => {
@@ -304,6 +478,7 @@ document.addEventListener('click', async (event) => {
 document.addEventListener('click', event => {
   if(event.target.id==='exam-start') startExam();
   if(event.target.id==='exam-submit') submitExamAnswer();
+  if(event.target.id==='exam-code-submit') submitExamCoding();
   if(event.target.id==='exam-next'){examIndex++;renderExamQuestion();}
   if(event.target.id==='exam-restart') startExam();
 });

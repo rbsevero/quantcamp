@@ -1,3 +1,5 @@
+import { phase5Courses } from './courses/registry.js';
+
 const catalog = [
   {
     id: 'mathematics', code: 'PATH A', title: 'Mathematics for Quantitative Finance', shortTitle: 'Mathematics', icon: '∑', color: 'violet', level: 'Foundation → Advanced', description: 'Build the mathematical language behind pricing, optimization, risk, and quantitative models.', skills: ['Calculus', 'Linear algebra', 'Differential equations', 'Optimization'],
@@ -270,9 +272,11 @@ const launchLessons = {
   }
 };
 
+const completeLessons = { ...launchLessons, ...phase5Courses };
+
 const courses = catalog.flatMap(path => path.courses.map((item, index) => {
   const [id, title, description, level] = item;
-  const launch = launchLessons[id];
+  const launch = completeLessons[id];
   return {
     id, title, description, level, pathId: path.id, pathCode: path.code,
     status: launch ? 'available' : 'planned',

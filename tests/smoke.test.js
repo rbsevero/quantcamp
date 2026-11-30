@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { learningPaths, courseCatalog } from '../src/data/curriculum.js';
+import { phase5Courses, phase5CourseIds } from '../src/data/courses/registry.js';
 
 class MemoryStorage {
   constructor() { this.data = new Map(); }
@@ -18,15 +19,49 @@ test('curriculum includes all seven learning paths and 90 unique courses', () =>
   }
 });
 
-test('seven Phase 1 starter courses each contain three lessons and instructional content', () => {
-  const available = courseCatalog.filter(course => course.status === 'available');
-  assert.equal(available.length, 7);
-  for (const course of available) {
-    assert.equal(course.lessons.length, 3, `${course.title} should have three lessons`);
+test('Phase 1 starter courses remain available with three instructional lessons each', () => {
+  const starterIds = ['mathematical-foundations','probability-introduction','python-fundamentals','financial-markets-introduction','quant-finance-introduction','financial-data-analysis','market-risk-foundations'];
+  for (const id of starterIds) {
+    const course = courseCatalog.find(item => item.id === id);
+    assert.equal(course.status, 'available');
+    assert.equal(course.lessons.length, 3, `${course.id} should have three lessons`);
     for (const lesson of course.lessons) {
       assert.ok(lesson.title);
       assert.ok(lesson.sections.length >= 2);
       assert.ok(lesson.sections.some(section => (section.body || []).length > 0));
+    }
+  }
+});
+
+test('Phases 5–9 open 44 courses with 132 instructional lessons, checks, and coding exercises', () => {
+  assert.equal(phase5CourseIds.length, 44);
+  let lessonCount = 0;
+  for (const [id, module] of Object.entries(phase5Courses)) {
+    const course = courseCatalog.find(item => item.id === id);
+    assert.ok(course, `Missing catalog course ${id}`);
+    assert.equal(course.status, 'available');
+    assert.equal(course.lessons.length, 3);
+    lessonCount += module.lessons.length;
+    for (const lesson of module.lessons) {
+      assert.ok(lesson.sections.length >= 3, `${id}/${lesson.id} should have at least three sections`);
+      assert.ok(lesson.sections.every(section => section.body.length >= 2));
+      assert.ok(lesson.knowledgeCheck.choices.length >= 4);
+      assert.ok(lesson.knowledgeCheck.answer < lesson.knowledgeCheck.choices.length);
+      assert.ok(lesson.codingExercise.starterCode.includes('TODO'));
+      assert.ok(lesson.codingExercise.testCode.includes('assert'));
+      assert.ok(lesson.codingExercise.solutionCode.length > lesson.codingExercise.starterCode.length / 3);
+    }
+  }
+  assert.equal(lessonCount, 132);
+});
+
+test('Authored coding challenges include imports required by their starter, test, and solution code', () => {
+  for (const [courseId, module] of Object.entries(phase5Courses)) {
+    for (const lesson of module.lessons) {
+      const coding = lesson.codingExercise;
+      const executable = `${coding.starterCode}\n${coding.testCode}\n${coding.solutionCode}`;
+      if (/\bnp\./.test(executable)) assert.match(coding.starterCode, /import\s+numpy\s+as\s+np/, `${courseId}/${lesson.id} must import NumPy`);
+      if (/\bmath\./.test(executable)) assert.match(coding.starterCode, /import\s+math\b/, `${courseId}/${lesson.id} must import math`);
     }
   }
 });
@@ -57,15 +92,52 @@ test('practice attempt history is stored and reset with learning progress', asyn
 });
 
 
-test('Phase 3 includes a non-empty mock exam bank with valid answer keys', async () => {
+test('Phase 5 mock exam bank supports multiple choice, numeric, written, and executable coding questions', async () => {
   globalThis.localStorage = new MemoryStorage();
-  const { bank: examBank } = await import('../src/pages/exams.js');
-  assert.ok(examBank.length >= 5);
+  const { bank: examBank, examsPage, examQuestionMarkup } = await import('../src/pages/exams.js');
+  assert.ok(examBank.length >= 12);
+  assert.deepEqual(new Set(examBank.map(q => q.type)), new Set(['mcq','numeric','written','coding']));
   for (const q of examBank) {
-    assert.ok(q.opts.length >= 2);
-    assert.ok(q.a >= 0 && q.a < q.opts.length);
-    assert.ok(q.why.length > 20);
+    assert.ok(q.topic && q.q && q.why.length > 20);
+    if (q.type === 'mcq') assert.ok(q.a >= 0 && q.a < q.opts.length);
+    if (q.type === 'numeric') assert.ok(Number.isFinite(q.answer) && q.tolerance > 0);
+    if (q.type === 'written') assert.ok(q.criteria.length >= 3 && q.reference.length > 20);
+    if (q.type === 'coding') assert.ok(q.starterCode && q.testCode.includes('assert'));
+    assert.match(examQuestionMarkup(q, 0, 5, 'timed'), /QUESTION 1 OF 5/);
   }
+  const html = examsPage({ examAttempts: [] });
+  assert.match(html, /Timed examination/);
+  assert.match(html, /Question count/);
+});
+
+test('Phase 5 examination grading handles numerical tolerances, written rubrics, and topic diagnostics', async () => {
+  const { gradeNumericAnswer, gradeWrittenAnswer, buildExamDiagnostics } = await import('../src/core/exam-grading.js');
+  const numericQuestion = { answer: 0.05, tolerance: 0.0001, why: 'Simple return.' };
+  assert.equal(gradeNumericAnswer(numericQuestion, '0.05005').score, 1);
+  assert.equal(gradeNumericAnswer(numericQuestion, '0.051').score, 0);
+  assert.equal(gradeNumericAnswer(numericQuestion, '').valid, false);
+  const writtenQuestion = { criteria: ['quantile', 'threshold', 'tail'], reference: 'Reference text.', why: 'Explain tail severity.' };
+  const written = gradeWrittenAnswer(writtenQuestion, 'VaR is a quantile threshold and does not describe the tail.');
+  assert.equal(written.score, 1);
+  assert.equal(gradeWrittenAnswer(writtenQuestion, 'too brief').valid, false);
+  const diagnostic = buildExamDiagnostics(
+    [{id:'a',topic:'Risk'},{id:'b',topic:'Risk'},{id:'c',topic:'Statistics'}],
+    [{questionId:'a',score:1},{questionId:'b',score:0.5},{questionId:'c',score:0}]
+  );
+  assert.equal(diagnostic.find(item=>item.topic==='Risk').percent, 75);
+  assert.equal(diagnostic.find(item=>item.topic==='Statistics').percent, 0);
+});
+
+test('Phase 5 lesson pages render the knowledge checkpoint and real Python challenge controls', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { lessonPage, coursePage } = await import('../src/pages/course.js');
+  const html = lessonPage('black-scholes', 'bs-setup-pde');
+  assert.match(html, /KNOWLEDGE CHECK/);
+  assert.match(html, /EXECUTABLE PYTHON CHALLENGE/);
+  assert.match(html, /run-lesson-code/);
+  const overview = coursePage('black-scholes');
+  assert.match(overview, /INTERACTIVE COURSE/);
+  assert.match(overview, /3 LESSONS/);
 });
 
 test('reference library contains formulas with assumptions and explanations', async () => {
@@ -161,9 +233,31 @@ test('Phase 4 skill ratings and bounded tutor history persist in the browser sto
     { role: 'user', content: 'Explain a conditional expectation.' },
     { role: 'assistant', content: 'It is a random variable...' }
   ]);
+  store.recordLessonCheck({ courseId: 'black-scholes', lessonId: 'bs-formula-greeks', correct: true });
+  store.recordCodingAttempt({ courseId: 'black-scholes', lessonId: 'bs-formula-greeks', correct: true });
   const saved = JSON.parse(globalThis.localStorage.getItem('quantcamp.phase1.v1'));
   assert.equal(saved.profile.skillRatings.probability, 4);
   assert.equal(saved.tutorMessages.length, 2);
+  assert.equal(saved.lessonChecks.length, 1);
+  assert.equal(saved.codingAttempts.length, 1);
   store.clearTutorMessages();
   assert.equal(store.get().tutorMessages.length, 0);
+});
+
+
+test('Phase 8 opens eight applied quantitative finance courses with three lessons each', () => {
+  const phase8Ids = ['options','portfolio-theory','geometric-brownian-motion','interest-rate-modeling','credit-risk-modeling','numerical-methods-finance','risk-var','stress-testing'];
+  for (const id of phase8Ids) {
+    assert.equal(courseCatalog.find(course => course.id === id)?.status, 'available', `${id} should be available`);
+    assert.equal(phase5Courses[id]?.lessons.length, 3, `${id} should have three lessons`);
+  }
+});
+
+
+test('Phase 9 opens eight advanced risk and performance courses with three lessons each', () => {
+  const phase9Ids = ['risk-expected-shortfall','liquidity-risk','operational-risk','scenario-analysis','credit-scoring','counterparty-risk','financial-risk-modeling','risk-adjusted-performance'];
+  for (const id of phase9Ids) {
+    assert.equal(courseCatalog.find(course => course.id === id)?.status, 'available', `${id} should be available`);
+    assert.equal(phase5Courses[id]?.lessons.length, 3, `${id} should have three lessons`);
+  }
 });

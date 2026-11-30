@@ -306,3 +306,25 @@ button { color: inherit; }
 @media(max-width:1000px){.skill-score-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.tutor-layout{grid-template-columns:minmax(0,1fr) 230px}.tutor-starters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.roadmap-columns,.tutor-layout{grid-template-columns:1fr}.skill-score-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.skills-assessment-grid,.study-weeks{grid-template-columns:1fr}.roadmap-summary{align-items:flex-start;flex-direction:column}.tutor-side{grid-template-columns:1fr 1fr}.tutor-prompt-note{grid-column:1/-1}.tutor-starters{grid-template-columns:1fr 1fr}.tutor-message{max-width:96%}}
 @media(max-width:470px){.skill-score-grid{grid-template-columns:1fr 1fr;gap:7px}.skill-score-card{padding:11px}.tutor-side{grid-template-columns:1fr}.tutor-prompt-note{grid-column:auto}.tutor-compose-controls{grid-template-columns:1fr}.tutor-compose-footer{align-items:flex-start;flex-direction:column}.tutor-compose-footer .button{width:100%}}
+
+/* Phase 5: lesson checkpoints and executable coding assessments */
+.lesson-assessment-card{margin:28px 0;padding:22px;border:1px solid var(--border);border-radius:16px;background:var(--panel);}
+.lesson-assessment-card h2{font-size:18px;line-height:1.45;margin:8px 0 16px;}
+.lesson-check-options{display:grid;gap:9px;margin:14px 0 16px;}
+.lesson-check-options label{display:flex;align-items:flex-start;gap:10px;padding:12px 13px;border:1px solid var(--border);border-radius:10px;cursor:pointer;}
+.lesson-check-options label:has(input:checked){border-color:var(--accent);background:var(--panel-soft);}
+.lesson-check-options input{margin-top:4px;accent-color:var(--accent);}
+.assessment-feedback{margin-top:12px;line-height:1.55;}
+.assessment-feedback.is-correct{color:var(--success,#3da879);}
+.assessment-feedback.is-wrong{color:var(--danger,#d66b6b);}
+.lesson-code-editor{width:100%;min-height:150px;resize:vertical;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--code-bg,#101923);color:var(--text);font:13px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:4;}
+.lesson-code-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;}
+.lesson-code-output{padding:12px 14px;border-radius:10px;background:var(--code-bg,#101923);color:var(--text-muted);font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;min-height:48px;}
+.exam-timer{display:inline-flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid var(--border);border-radius:9px;font-variant-numeric:tabular-nums;}
+.exam-answer-input,.exam-written-answer,.exam-code-answer{width:100%;margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text);}
+.exam-written-answer,.exam-code-answer{min-height:150px;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;}
+.exam-question-meta{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px;}
+.exam-diagnostic{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0;}
+.exam-diagnostic-card{padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--panel);}
+.exam-diagnostic-card strong{display:block;font-size:20px;margin:5px 0;}
+@media(max-width:700px){.lesson-assessment-card{padding:16px}.lesson-code-actions>*{flex:1 1 auto}.exam-timer{width:100%;justify-content:center}}

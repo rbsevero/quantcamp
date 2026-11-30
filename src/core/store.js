@@ -16,6 +16,8 @@ const defaultState = {
   activity: [],
   bookmarks: [],
   practiceAttempts: [],
+  lessonChecks: [],
+  codingAttempts: [],
   projectProgress: {},
   examAttempts: [],
   tutorMessages: []
@@ -37,6 +39,8 @@ function loadState() {
     activity: Array.isArray(saved.activity) ? saved.activity : [],
     bookmarks: Array.isArray(saved.bookmarks) ? saved.bookmarks : [],
     practiceAttempts: Array.isArray(saved.practiceAttempts) ? saved.practiceAttempts : [],
+    lessonChecks: Array.isArray(saved.lessonChecks) ? saved.lessonChecks : [],
+    codingAttempts: Array.isArray(saved.codingAttempts) ? saved.codingAttempts : [],
     projectProgress: saved.projectProgress && typeof saved.projectProgress === 'object' ? saved.projectProgress : {},
     examAttempts: Array.isArray(saved.examAttempts) ? saved.examAttempts : [],
     tutorMessages: Array.isArray(saved.tutorMessages) ? saved.tutorMessages.slice(-20) : []
@@ -82,6 +86,8 @@ export const store = {
     state.practiceAttempts.push(attempt);
     persist();
   },
+  recordLessonCheck(attempt) { state.lessonChecks.push(attempt); persist(); },
+  recordCodingAttempt(attempt) { state.codingAttempts.push(attempt); persist(); },
   setProjectStep(projectId, step, checked) {
     const steps = new Set(state.projectProgress[projectId] || []);
     checked ? steps.add(step) : steps.delete(step);
@@ -104,6 +110,8 @@ export const store = {
     state.activity = [];
     state.bookmarks = [];
     state.practiceAttempts = [];
+    state.lessonChecks = [];
+    state.codingAttempts = [];
     state.projectProgress = {};
     state.examAttempts = [];
     state.tutorMessages = [];

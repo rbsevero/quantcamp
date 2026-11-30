@@ -72,15 +72,15 @@ export function createServer() {
 
     if (url.pathname === '/api/status' && req.method === 'GET') {
       return json(res, 200, {
-        tutorAvailable: Boolean(process.env.OPENAI_API_KEY),
+        tutorAvailable: Boolean(process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL),
         provider: 'OpenAI Responses API',
-        model: process.env.OPENAI_MODEL || 'gpt-6.2-astra'
+        model: process.env.OPENAI_MODEL || null
       });
     }
 
     if (url.pathname === '/api/tutor') {
       if (req.method !== 'POST') return json(res, 405, { error: 'Use POST for tutor requests.' });
-      if (!process.env.OPENAI_API_KEY) return json(res, 503, { error: 'AI Tutor is not configured. Add OPENAI_API_KEY to the server .env file, then restart QuantCamp.' });
+      if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) return json(res, 503, { error: 'AI Tutor is not configured. Set both OPENAI_API_KEY and an API model ID available to your account in the server environment, then restart QuantCamp.' });
       const ip = req.socket.remoteAddress || 'unknown';
       if (isRateLimited(ip)) return json(res, 429, { error: 'Rate limit reached. Please wait a minute before sending another question.' });
 
@@ -118,7 +118,7 @@ export function createServer() {
         const upstream = await fetch('https://api.openai.com/v1/responses', {
           method: 'POST',
           headers: { 'authorization': `Bearer ${process.env.OPENAI_API_KEY}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ model: process.env.OPENAI_MODEL || 'gpt-6.2-astra', input, max_output_tokens: 1400, store: false }),
+          body: JSON.stringify({ model: process.env.OPENAI_MODEL, input, max_output_tokens: 1400, store: false }),
           signal: AbortSignal.timeout(60_000)
         });
         const data = await upstream.json().catch(() => ({}));
@@ -129,7 +129,7 @@ export function createServer() {
         }
         const answer = extractOutput(data);
         if (!answer) return json(res, 502, { error: 'The model returned no text response. Please try again.' });
-        return json(res, 200, { answer, model: process.env.OPENAI_MODEL || 'gpt-6.2-astra' });
+        return json(res, 200, { answer, model: process.env.OPENAI_MODEL });
       } catch (error) {
         return json(res, error.status || 500, { error: error.name === 'TimeoutError' ? 'The tutor request timed out. Please try again.' : (error.message || 'Tutor request failed.') });
       }

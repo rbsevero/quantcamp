@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://quantcamp.example/schemas/course-module.schema.json",
+  "title": "QuantCamp course module",
+  "type": "object",
+  "required": [
+    "minutes",
+    "prerequisites",
+    "outcomes",
+    "lessons"
+  ],
+  "properties": {
+    "minutes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "prerequisites": {
+      "type": "string",
+      "minLength": 10
+    },
+    "outcomes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 8
+      }
+    },
+    "lessons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "chapter",
+          "title",
+          "minutes",
+          "summary",
+          "sections",
+          "knowledgeCheck",
+          "codingExercise"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "chapter": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 20
+          },
+          "sections": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "object",
+              "required": [
+                "heading",
+                "body"
+              ],
+              "properties": {
+                "heading": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "array",
+                  "minItems": 2,
+                  "items": {
+                    "type": "string",
+                    "minLength": 20
+                  }
+                },
+                "formula": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "knowledgeCheck": {
+            "type": "object",
+            "required": [
+              "prompt",
+              "choices",
+              "answer",
+              "explanation"
+            ],
+            "properties": {
+              "prompt": {
+                "type": "string"
+              },
+              "choices": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "answer": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "explanation": {
+                "type": "string"
+              }
+            }
+          },
+          "codingExercise": {
+            "type": "object",
+            "required": [
+              "prompt",
+              "starterCode",
+              "testCode",
+              "hint",
+              "solutionCode"
+            ],
+            "properties": {
+              "prompt": {
+                "type": "string"
+              },
+              "starterCode": {
+                "type": "string"
+              },
+              "testCode": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "solutionCode": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
