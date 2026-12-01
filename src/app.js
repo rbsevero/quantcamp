@@ -1,6 +1,6 @@
 import { store } from './core/store.js';
 import { parseRoute, initRouter, navigate } from './core/router.js';
-import { courseCatalog, getCourse } from './data/curriculum.js';
+import { courseCatalog, learningPaths, getCourse } from './data/curriculum.js';
 import { renderShell } from './components/layout.js';
 import { dashboardPage } from './pages/dashboard.js';
 import { pathsPage } from './pages/paths.js';
@@ -13,7 +13,7 @@ import { playgroundPage } from './pages/playground.js';
 import { projectsPage, projectDetail, projectStarterCode, datasetExplorerMarkup, returnRiskMarkup } from './pages/projects.js';
 import { getDataset } from './data/datasets.js';
 import { calculateReturnRisk } from './core/research-analytics.js';
-import { examsPage, examQuestionMarkup, bank as examBank } from './pages/exams.js';
+import { examsPage, examQuestionMarkup, bank as examBank, assessmentPoolForScope, buildRemediation } from './pages/exams.js';
 import { gradeNumericAnswer, gradeWrittenAnswer, buildExamDiagnostics } from './core/exam-grading.js';
 import { libraryPage, refs as referenceItems } from './pages/library.js';
 import { roadmapPage } from './pages/roadmap.js';
@@ -57,7 +57,7 @@ function renderCurrent(route = parseRoute()) {
     case 'practice': page = practicePage(); break;
     case 'playground': page = playgroundPage(); break;
     case 'projects': page = projectsPage(store.get()); break;
-    case 'exams': page = examsPage(store.get()); break;
+    case 'exams': page = examsPage(store.get(), a); break;
     case 'library': page = libraryPage(); break;
     case 'roadmap': page = roadmapPage(); break;
     case 'tutor': page = tutorPage(); break;
@@ -302,16 +302,19 @@ async function submitTutor(event) {
 }
 
 function startExam(){
- const topic=document.getElementById('exam-topic')?.value||'all';
+ const scope=document.getElementById('exam-scope')?.value||'all';
  const count=Number(document.getElementById('exam-count')?.value||5);
  const mode=document.getElementById('exam-mode')?.value||'practice';
  const minutes=Number(document.getElementById('exam-time-limit')?.value||20);
- let questions=examBank.filter(q=>topic==='all'||q.topic===topic);
- questions.sort(()=>Math.random()-.5);
+ const includeCoding=(document.getElementById('exam-mix')?.value||'mixed')==='mixed';
+ let questions=scope==='general' ? examBank.slice() : assessmentPoolForScope(scope,includeCoding);
+ // Fisher–Yates gives an unbiased shuffle, unlike sort(() => Math.random() - .5).
+ for(let i=questions.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[questions[i],questions[j]]=[questions[j],questions[i]];}
  questions=questions.slice(0,Math.min(count,questions.length));
- if(!questions.length){toast('No questions are available for that topic.','info');return;}
+ if(!questions.length){toast('No assessment questions are available for that scope and question mix.','info');return;}
  if(examTimer){clearInterval(examTimer);examTimer=null;}
- currentExam={questions,mode,minutes,startedAt:new Date().toISOString(),timedOut:false};
+ const scopeLabel=scope==='all'?'Cumulative curriculum':scope==='general'?'General mock examination':scope.startsWith('path:')?`Learning path: ${learningPaths.find(path=>path.id===scope.slice(5))?.shortTitle||scope.slice(5)}`:`Course: ${getCourse(scope.slice(7))?.title||scope.slice(7)}`;
+ currentExam={questions,mode,minutes,startedAt:new Date().toISOString(),timedOut:false,scope,scopeLabel};
  examIndex=0;examScore=0;examResponses=[];
  examDeadline=mode==='timed'?Date.now()+minutes*60_000:null;
  renderExamQuestion();
@@ -337,7 +340,7 @@ function recordExamResponse(score, feedback){
  const q=currentExam?.questions[examIndex];if(!q)return;
  const bounded=Math.max(0,Math.min(1,Number(score)||0));
  examScore+=bounded;
- examResponses.push({questionId:q.id,topic:q.topic,type:q.type,score:bounded,feedback});
+ examResponses.push({questionId:q.id,topic:q.topic,type:q.type,score:bounded,feedback,courseId:q.courseId||null,courseTitle:q.courseTitle||null,lessonId:q.lessonId||null,lessonTitle:q.lessonTitle||null});
  const feedbackEl=document.getElementById('exam-feedback');
  const submitButtons=['exam-submit','exam-code-submit'].map(id=>document.getElementById(id)).filter(Boolean);
  submitButtons.forEach(button=>button.remove());
@@ -393,17 +396,18 @@ function finishExam(timedOut=false){
  const questions=currentExam.questions;
  const total=questions.length;
  const topicScores=buildExamDiagnostics(questions,examResponses);
+ const remediation=buildRemediation(questions,examResponses);
  const durationSeconds=Math.max(0,Math.round((Date.now()-new Date(currentExam.startedAt).getTime())/1000));
- const attempt={score:Number(examScore.toFixed(3)),total,date:new Date().toISOString(),mode:currentExam.mode,durationSeconds,timedOut,topicScores,responses:examResponses};
+ const attempt={score:Number(examScore.toFixed(3)),total,date:new Date().toISOString(),mode:currentExam.mode,durationSeconds,timedOut,topicScores,responses:examResponses,scope:currentExam.scope,scopeLabel:currentExam.scopeLabel,remediation};
  store.recordExamAttempt(attempt);
  const stage=document.getElementById('exam-stage');
  if(stage){
   const percent=Math.round(examScore/total*100);
-  stage.innerHTML=`<div class="exam-result"><div class="eyebrow">${timedOut?'TIME EXPIRED · ':' '}ASSESSMENT DIAGNOSTIC</div><h2>${percent}% · ${examScore.toFixed(2)} / ${total} points</h2><p>${timedOut?'Time expired. ':'Assessment complete. '}Review topic-level performance and return to the relevant courses for reinforcement.</p><div class="exam-diagnostic">${topicScores.map(item=>`<div class="exam-diagnostic-card"><span class="muted-note">${escapeHtml(item.topic)}</span><strong>${item.percent}%</strong><small>${item.points.toFixed(2)} / ${item.total} points</small><div class="progress-track"><span style="width:${item.percent}%"></span></div></div>`).join('')}</div><div class="exam-feedback-list">${questions.map((q,index)=>{const response=examResponses.find(r=>r.questionId===q.id);return `<div class="practice-list-item"><span><strong>${index+1}. ${escapeHtml(q.topic)} · ${escapeHtml(q.type)}</strong><small>${response?Math.round(response.score*100)+'% credit':'Not answered'}</small></span><span>${response&&response.score>=0.999?'✓':response&&response.score>0?'Partial':'Review'}</span></div>`;}).join('')}</div><button class="button button-primary" id="exam-restart">Generate another assessment</button></div>`;
+  const remedialMarkup=remediation.length?`<section class="assessment-remediation"><div class="eyebrow">PERSONALIZED REVIEW QUEUE</div><h3>Recommended next steps</h3><p class="muted-copy">These lesson links are based on missed, partial, or unanswered questions in this attempt.</p><div class="assessment-remediation-list">${remediation.slice(0,12).map(item=>`<a href="${item.href}" class="assessment-remediation-item"><span><strong>${escapeHtml(item.courseTitle)}</strong><small>${escapeHtml(item.lessonTitle)} · ${escapeHtml(item.reason)}</small></span><span>Review ↗</span></a>`).join('')}</div>${remediation.length>12?`<p class="muted-note">${remediation.length-12} additional lesson recommendations are included in your saved attempt.</p>`:''}</section>`:questions.some(question=>question.courseId)?'<section class="assessment-remediation"><h3>All assessed questions answered correctly</h3><p class="muted-copy">No lesson-specific remediation was triggered by this attempt. Continue with a more challenging path or cumulative assessment.</p></section>':'<section class="assessment-remediation"><h3>General mock exam review</h3><p class="muted-copy">This mixed-format bank is not mapped to individual lessons. Use the explanations shown after each answer and choose a course-specific assessment for lesson-linked remediation.</p></section>';
+  stage.innerHTML=`<div class="exam-result"><div class="eyebrow">${timedOut?'TIME EXPIRED · ':' '}ASSESSMENT DIAGNOSTIC</div><h2>${percent}% · ${examScore.toFixed(2)} / ${total} points</h2><p>${timedOut?'Time expired. ':'Assessment complete. '}${percent>=80?'You met the suggested 80% mastery target.':'Use the review queue below to strengthen the topics that need more practice.'}</p><div class="exam-diagnostic">${topicScores.map(item=>`<div class="exam-diagnostic-card"><span class="muted-note">${escapeHtml(item.topic)}</span><strong>${item.percent}%</strong><small>${item.points.toFixed(2)} / ${item.total} points</small><div class="progress-track"><span style="width:${item.percent}%"></span></div></div>`).join('')}</div><div class="exam-feedback-list">${questions.map((q,index)=>{const response=examResponses.find(r=>r.questionId===q.id);return `<div class="practice-list-item"><span><strong>${index+1}. ${escapeHtml(q.courseTitle||q.topic)} · ${escapeHtml(q.lessonTitle||q.type)}</strong><small>${response?Math.round(response.score*100)+'% credit':'Not answered'}</small></span><span>${response&&response.score>=0.999?'✓':response&&response.score>0?'Partial':'Review'}</span></div>`;}).join('')}</div>${remedialMarkup}<button class="button button-primary" id="exam-restart">Generate another assessment</button></div>`;
  }
  currentExam=null;examDeadline=null;
 }
-
 document.addEventListener('click', async (event) => {
   const routeButton = event.target.closest('[data-route]');
   if (routeButton) { navigate(routeButton.dataset.route); return; }

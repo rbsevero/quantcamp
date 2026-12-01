@@ -148,6 +148,22 @@
                 "minLength": 1
               }
             }
+          },
+          "objectives": {
+            "type": "array",
+            "minItems": 3,
+            "items": {
+              "type": "string",
+              "minLength": 10
+            }
+          },
+          "keyTerms": {
+            "type": "array",
+            "minItems": 4,
+            "items": {
+              "type": "string",
+              "minLength": 2
+            }
           }
         }
       }

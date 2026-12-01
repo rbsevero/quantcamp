@@ -1,3 +1,4 @@
+import { courseExerciseSpecs } from './phase14-exercises.js';
 // Curriculum completion batch: 31 previously catalog-only courses.
 // Each module contains three instructional lessons, checks, and deterministic
 // Python exercises. Content is intentionally data-only and uses stable catalog IDs.
@@ -296,7 +297,7 @@ function makeExercise(courseId, lessonIndex, topic) {
 export const curriculumCompletionCourses = Object.fromEntries(Object.entries(courseSpecs).map(([courseId, spec]) => {
   const lessons = spec.lessons.map(([title, focus, formula, application], index) => {
     const slug = ['foundations', 'methods', 'applications'][index];
-    const exercise = makeExercise(courseId, index, title);
+    const exercise = courseExerciseSpecs[courseId]?.[index] ?? makeExercise(courseId, index, title);
     return {
       id: `${courseId}-${slug}`, chapter: `Chapter ${index + 1} · ${title}`, title,
       minutes: [30, 35, 35][index],

@@ -1,4 +1,28 @@
 import { phase5Courses } from './courses/registry.js';
+import { phase16DepthExpansions } from './courses/phase16-depth-expansion.js';
+import { phase16DepthExpansionStage1B } from './courses/phase16-depth-expansion-stage1b.js';
+import { phase16DepthExpansionStage1C } from './courses/phase16-depth-expansion-stage1c.js';
+import { phase16DepthExpansionStage1D } from './courses/phase16-depth-expansion-stage1d.js';
+import { phase16DepthExpansionStage1E } from './courses/phase16-depth-expansion-stage1e.js';
+import { phase16DepthExpansionStage1F } from './courses/phase16-depth-expansion-stage1f.js';
+import { phase16DepthExpansionStage1G } from './courses/phase16-depth-expansion-stage1g.js';
+import { phase16DepthExpansionStage1H } from './courses/phase16-depth-expansion-stage1h.js';
+import { phase16DepthExpansionStage1I } from './courses/phase16-depth-expansion-stage1i.js';
+import { phase16DepthExpansionStage1J } from './courses/phase16-depth-expansion-stage1j.js';
+import { phase16DepthExpansionStage1K } from './courses/phase16-depth-expansion-stage1k.js';
+import { phase16DepthExpansionStage1L } from './courses/phase16-depth-expansion-stage1l.js';
+
+const allPhase16DepthExpansions = [phase16DepthExpansions, phase16DepthExpansionStage1B, phase16DepthExpansionStage1C, phase16DepthExpansionStage1D, phase16DepthExpansionStage1E, phase16DepthExpansionStage1F, phase16DepthExpansionStage1G, phase16DepthExpansionStage1H, phase16DepthExpansionStage1I, phase16DepthExpansionStage1J, phase16DepthExpansionStage1K, phase16DepthExpansionStage1L].reduce((merged, batch) => {
+  for (const [courseId, module] of Object.entries(batch)) {
+    const previous = merged[courseId];
+    merged[courseId] = previous ? {
+      minutes: previous.minutes + module.minutes,
+      outcomes: [...previous.outcomes, ...module.outcomes],
+      lessons: [...previous.lessons, ...module.lessons]
+    } : module;
+  }
+  return merged;
+}, {});
 
 const catalog = [
   {
@@ -277,13 +301,14 @@ const completeLessons = { ...launchLessons, ...phase5Courses };
 const courses = catalog.flatMap(path => path.courses.map((item, index) => {
   const [id, title, description, level] = item;
   const launch = completeLessons[id];
+  const depth = allPhase16DepthExpansions[id];
   return {
     id, title, description, level, pathId: path.id, pathCode: path.code,
-    status: launch ? 'available' : 'planned',
-    minutes: launch?.minutes ?? null,
+    status: launch || depth ? 'available' : 'planned',
+    minutes: ((launch?.minutes ?? 0) + (depth?.minutes ?? 0)) || null,
     prerequisites: launch?.prerequisites ?? `Recommended background: ${level === 'Beginner' ? 'basic numeracy and curiosity about finance' : 'the preceding courses in this learning path'}.`,
-    outcomes: launch?.outcomes ?? [],
-    lessons: launch?.lessons ?? [],
+    outcomes: [...new Set([...(launch?.outcomes ?? []), ...(depth?.outcomes ?? [])])],
+    lessons: [...(launch?.lessons ?? []), ...(depth?.lessons ?? [])],
     catalogIndex: index
   };
 }));

@@ -10,7 +10,7 @@ const navItems = [
   {id:'roadmap', label:'Adaptive roadmap', icon:'↗'},
   {id:'playground', label:'Coding playground', icon:'‹›'},
   {id:'projects', label:'Quant projects', icon:'◫', section:'APPLY'},
-  {id:'exams', label:'Mock exams', icon:'▧'},
+  {id:'exams', label:'Assessments', icon:'▧'},
   {id:'progress', label:'Progress & analytics', icon:'↗', section:'TRACK'},
   {id:'library', label:'Reference library', icon:'▥', section:'RESOURCES'},
   {id:'profile', label:'Profile & settings', icon:'⚙'}
@@ -30,7 +30,7 @@ export function renderShell(content, activePage = 'dashboard') {
         <a class="brand-lockup" href="#/dashboard" aria-label="QuantCamp home"><span class="brand-mark">Q<span>·</span></span><span class="brand-name">quant<span>camp</span><small>THE QUANT LEARNING LAB</small></span></a>
         <div class="sidebar-scroll"><nav class="main-nav">${nav}</nav></div>
         <div class="sidebar-bottom">
-          <div class="sidebar-plan"><div class="plan-icon">✦</div><div><strong>Phase 4 workspace</strong><span>Your learning progress is saved on this device.</span></div></div>
+          <div class="sidebar-plan"><div class="plan-icon">✦</div><div><strong>QuantCamp workspace</strong><span>Your learning progress is saved on this device.</span></div></div>
           <button class="sidebar-user" data-route="profile"><span class="avatar">${esc(initials(profile.name))}</span><span class="user-meta"><strong>${esc(profile.name)}</strong><small>${esc(profile.careerGoal)}</small></span><span class="user-more">•••</span></button>
         </div>
       </aside>
@@ -41,7 +41,7 @@ export function renderShell(content, activePage = 'dashboard') {
           <div class="topbar-actions"><span class="saved-indicator"><span class="saved-dot"></span> Progress saved locally</span><button class="theme-toggle" data-action="toggle-theme" title="Toggle color theme" aria-label="Toggle color theme">${profile.theme === 'dark' ? '☼' : '☾'}</button></div>
         </header>
         <main class="page-content" id="page-content">${content}</main>
-        <footer class="page-footer"><span>QUANTCAMP <span class="footer-dot">·</span> PHASE 4 MVP</span><span>Learn the math. Build the models. Understand the risk.</span></footer>
+        <footer class="page-footer"><span>QUANTCAMP <span class="footer-dot">·</span> LEARNING PLATFORM · BETA</span><span>Learn the math. Build the models. Understand the risk.</span></footer>
       </div>
     </div>
     <div class="toast-region" id="toast-region" aria-live="polite"></div>

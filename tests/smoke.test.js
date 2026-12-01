@@ -2,6 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { learningPaths, courseCatalog } from '../src/data/curriculum.js';
 import { phase5Courses, phase5CourseIds } from '../src/data/courses/registry.js';
+import { courseExerciseSpecs } from '../src/data/courses/phase14-exercises.js';
+import { phase16DepthExpansions } from '../src/data/courses/phase16-depth-expansion.js';
+import { phase16DepthExpansionStage1B } from '../src/data/courses/phase16-depth-expansion-stage1b.js';
+import { phase16DepthExpansionStage1C } from '../src/data/courses/phase16-depth-expansion-stage1c.js';
+import { phase16DepthExpansionStage1D } from '../src/data/courses/phase16-depth-expansion-stage1d.js';
+import { phase16DepthExpansionStage1E } from '../src/data/courses/phase16-depth-expansion-stage1e.js';
+import { phase16DepthExpansionStage1F } from '../src/data/courses/phase16-depth-expansion-stage1f.js';
+import { phase16DepthExpansionStage1G } from '../src/data/courses/phase16-depth-expansion-stage1g.js';
+import { phase16DepthExpansionStage1H } from '../src/data/courses/phase16-depth-expansion-stage1h.js';
+import { phase16DepthExpansionStage1I } from '../src/data/courses/phase16-depth-expansion-stage1i.js';
+import { phase16DepthExpansionStage1J } from '../src/data/courses/phase16-depth-expansion-stage1j.js';
+import { phase16DepthExpansionStage1K } from '../src/data/courses/phase16-depth-expansion-stage1k.js';
+import { phase16DepthExpansionStage1L } from '../src/data/courses/phase16-depth-expansion-stage1l.js';
+const allPhase16DepthExpansions = [phase16DepthExpansions, phase16DepthExpansionStage1B, phase16DepthExpansionStage1C, phase16DepthExpansionStage1D, phase16DepthExpansionStage1E, phase16DepthExpansionStage1F, phase16DepthExpansionStage1G, phase16DepthExpansionStage1H, phase16DepthExpansionStage1I, phase16DepthExpansionStage1J, phase16DepthExpansionStage1K, phase16DepthExpansionStage1L].reduce((merged, batch) => {
+  for (const [courseId, module] of Object.entries(batch)) {
+    const previous = merged[courseId];
+    merged[courseId] = previous ? { minutes: previous.minutes + module.minutes, outcomes: [...previous.outcomes, ...module.outcomes], lessons: [...previous.lessons, ...module.lessons] } : module;
+  }
+  return merged;
+}, {});
 import { datasets } from '../src/data/datasets.js';
 
 class MemoryStorage {
@@ -17,7 +37,100 @@ test('curriculum includes all seven learning paths and 90 unique courses', () =>
   assert.equal(new Set(courseCatalog.map(course => course.id)).size, 90);
   for (const course of courseCatalog) {
     assert.ok(learningPaths.some(path => path.id === course.pathId), `Unknown path for ${course.id}`);
+    assert.equal(course.status, 'available', `${course.id} should be available`);
   }
+});
+
+test('Curriculum completion adds 31 courses with three course-specific coding challenges each', () => {
+  assert.equal(Object.keys(courseExerciseSpecs).length, 31);
+  let total = 0;
+  for (const [courseId, exercises] of Object.entries(courseExerciseSpecs)) {
+    assert.ok(phase5Courses[courseId], `Missing registered module for ${courseId}`);
+    assert.equal(exercises.length, 3, `${courseId} should have one exercise per lesson`);
+    for (const [index, exercise] of exercises.entries()) {
+      assert.ok(exercise.prompt && exercise.hint && exercise.starterCode && exercise.testCode && exercise.solutionCode);
+      assert.equal(phase5Courses[courseId].lessons[index].codingExercise.prompt, exercise.prompt);
+      assert.notEqual(exercise.solutionCode, exercise.starterCode);
+      total++;
+    }
+  }
+  assert.equal(total, 93);
+});
+
+
+test('Phase 16 adds deep-dive lessons to the first four mathematics courses', () => {
+  assert.equal(Object.keys(phase16DepthExpansions).length, 4);
+  assert.equal(Object.values(phase16DepthExpansions).reduce((n, item) => n + item.lessons.length, 0), 8);
+  for (const [courseId, expansion] of Object.entries(phase16DepthExpansions)) {
+    const course = courseCatalog.find(item => item.id === courseId);
+    assert.ok(course, `Missing expanded course ${courseId}`);
+    assert.equal(course.status, 'available');
+    assert.equal(course.lessons.length, 5, `${courseId} should retain its original three lessons and add two deep dives`);
+    for (const lesson of expansion.lessons) {
+      assert.ok(lesson.objectives.length >= 3);
+      assert.ok(lesson.keyTerms.length >= 4);
+      assert.equal(lesson.sections.length, 8);
+      assert.ok(lesson.sections.every(section => section.body.length === 3));
+      assert.ok(lesson.sections.every(section => section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+      assert.ok(lesson.knowledgeCheck.choices.length >= 4);
+      assert.ok(lesson.codingExercise.testCode.includes('assert'));
+      assert.notEqual(lesson.codingExercise.solutionCode, lesson.codingExercise.starterCode);
+    }
+  }
+});
+
+test('Phase 16 Stage 1B adds twelve deep-dive lessons across six mathematical courses', () => {
+  assert.equal(Object.keys(phase16DepthExpansionStage1B).length, 6);
+  assert.equal(Object.values(phase16DepthExpansionStage1B).reduce((n, item) => n + item.lessons.length, 0), 12);
+  const expected = ['ordinary-differential-equations','partial-differential-equations','numerical-analysis','mathematical-optimization','real-analysis','convex-optimization'];
+  assert.deepEqual(Object.keys(phase16DepthExpansionStage1B).sort(), expected.sort());
+  for (const [courseId, expansion] of Object.entries(phase16DepthExpansionStage1B)) {
+    const course = courseCatalog.find(item => item.id === courseId);
+    assert.ok(course, `Missing expanded course ${courseId}`);
+    assert.equal(course.status, 'available');
+    assert.equal(expansion.lessons.length, 2);
+    assert.equal(course.lessons.length, 5, `${courseId} should retain three original lessons and add two deep dives`);
+    for (const lesson of expansion.lessons) {
+      assert.ok(lesson.objectives.length >= 3);
+      assert.ok(lesson.keyTerms.length >= 4);
+      assert.equal(lesson.sections.length, 8);
+      assert.ok(lesson.sections.every(section => section.body.length === 3));
+      assert.ok(lesson.sections.every(section => section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+      assert.equal(lesson.knowledgeCheck.choices.length, 4);
+      assert.ok(lesson.codingExercise.testCode.includes('assert'));
+      assert.notEqual(lesson.codingExercise.solutionCode, lesson.codingExercise.starterCode);
+    }
+  }
+});
+
+test('Stage 1B deep-dive lessons render in the existing reader and course assessment pool', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { lessonPage, coursePage } = await import('../src/pages/course.js');
+  const lesson = lessonPage('partial-differential-equations', 'pde-black-scholes-derivation');
+  assert.match(lesson, /Deriving the Black–Scholes PDE/);
+  assert.match(lesson, /delta-hedged portfolio/);
+  assert.match(lesson, /LEARNING OBJECTIVES/);
+  assert.match(lesson, /KEY TERMS/);
+  assert.match(lesson, /EXECUTABLE PYTHON CHALLENGE/);
+  const overview = coursePage('convex-optimization');
+  assert.match(overview, /5 LESSONS/);
+  const { assessmentPoolForScope } = await import('../src/pages/exams.js');
+  const pool = assessmentPoolForScope('course:convex-optimization', true);
+  assert.equal(pool.length, 10);
+  assert.ok(pool.some(item => item.lessonId === 'convex-optimization-lagrange-duality-kkt'));
+});
+
+test('deep-dive lesson reader displays objectives and key terms', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { lessonPage, coursePage } = await import('../src/pages/course.js');
+  const html = lessonPage('mathematical-foundations', 'math-foundations-compounding-conventions');
+  assert.match(html, /LEARNING OBJECTIVES/);
+  assert.match(html, /KEY TERMS/);
+  assert.match(html, /effective annual rate/);
+  assert.match(html, /KNOWLEDGE CHECK/);
+  assert.match(html, /EXECUTABLE PYTHON CHALLENGE/);
+  const overview = coursePage('mathematical-foundations');
+  assert.match(overview, /5 LESSONS/);
 });
 
 test('Phase 1 starter courses remain available with three instructional lessons each', () => {
@@ -25,7 +138,7 @@ test('Phase 1 starter courses remain available with three instructional lessons 
   for (const id of starterIds) {
     const course = courseCatalog.find(item => item.id === id);
     assert.equal(course.status, 'available');
-    assert.equal(course.lessons.length, 3, `${course.id} should have three lessons`);
+    assert.equal(course.lessons.length, id === 'mathematical-foundations' ? 5 : (id === 'quant-finance-introduction' || ['probability-introduction','python-fundamentals','financial-markets-introduction','financial-data-analysis','market-risk-foundations'].includes(id) ? 4 : 3), `${course.id} should retain its starter lessons and any deep-dive additions`);
     for (const lesson of course.lessons) {
       assert.ok(lesson.title);
       assert.ok(lesson.sections.length >= 2);
@@ -41,7 +154,8 @@ test('All authored course batches open 83 courses with 249 instructional lessons
     const course = courseCatalog.find(item => item.id === id);
     assert.ok(course, `Missing catalog course ${id}`);
     assert.equal(course.status, 'available');
-    assert.equal(course.lessons.length, 3);
+    const expansionCount = allPhase16DepthExpansions[id]?.lessons.length ?? 0;
+    assert.equal(course.lessons.length, module.lessons.length + expansionCount);
     lessonCount += module.lessons.length;
     for (const lesson of module.lessons) {
       assert.ok(lesson.sections.length >= 2, `${id}/${lesson.id} should have at least two sections`);
@@ -140,7 +254,7 @@ test('Phase 5 lesson pages render the knowledge checkpoint and real Python chall
   assert.match(html, /run-lesson-code/);
   const overview = coursePage('black-scholes');
   assert.match(overview, /INTERACTIVE COURSE/);
-  assert.match(overview, /3 LESSONS/);
+  assert.match(overview, /4 LESSONS/);
 });
 
 test('reference library contains formulas with assumptions and explanations', async () => {
@@ -358,4 +472,233 @@ test('Phase 14 research lab renders return-risk analytics and export controls fo
   assert.match(html, /research-export/);
   assert.match(html, /Data quality checks/);
   assert.match(returnRiskMarkup([100,101,99,102]), /Cumulative wealth/);
+});
+
+test('Phase 15 builds course, path, and cumulative assessments from published lesson checks and coding tests', async () => {
+  const { assessmentPoolForScope, examsPage, buildRemediation } = await import('../src/pages/exams.js');
+  const checksOnly = assessmentPoolForScope('all', false);
+  const mixed = assessmentPoolForScope('all', true);
+  assert.equal(checksOnly.filter(q => q.type === 'mcq').length, 350); // includes Stage 1A–1L deep-dive checks and course fallback questions
+  assert.equal(mixed.filter(q => q.type === 'coding').length, 350);
+  assert.equal(mixed.length, 700);
+  const coursePool = assessmentPoolForScope('course:real-analysis', true);
+  assert.equal(coursePool.length, 10);
+  assert.ok(coursePool.every(q => q.courseId === 'real-analysis'));
+  const starterIds = ['mathematical-foundations','probability-introduction','python-fundamentals','financial-markets-introduction','quant-finance-introduction','financial-data-analysis','market-risk-foundations'];
+  for (const id of starterIds) {
+    const starterPool = assessmentPoolForScope(`course:${id}`, true);
+    assert.equal(starterPool.length, id === 'mathematical-foundations' ? 4 : 2, `${id} should expose its available lesson-linked assessment questions`);
+    assert.ok(starterPool.every(q => q.lessonId));
+  }
+  assert.equal(courseCatalog.reduce((sum, course) => sum + course.lessons.length, 0), 371);
+  const pathPool = assessmentPoolForScope('path:mathematics', false);
+  assert.ok(pathPool.length > coursePool.length);
+  const html = examsPage({ examAttempts: [] }, 'real-analysis');
+  assert.match(html, /Assessment scope/);
+  assert.match(html, /course:real-analysis/);
+  assert.match(html, /Knowledge checks \+ Python coding/);
+  const remediation = buildRemediation(coursePool, [{ questionId:coursePool[0].id, score:1 }, { questionId:coursePool[1].id, score:0.5 }]);
+  assert.ok(remediation.some(item => item.courseId === 'real-analysis'));
+  assert.ok(remediation.every(item => item.href.startsWith('#/lesson/')));
+});
+
+test('Phase 15 course pages show a focused mastery assessment and latest course-specific score', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { coursePage } = await import('../src/pages/course.js');
+  const before = coursePage('black-scholes');
+  assert.match(before, /COURSE MASTERY CHECK/);
+  assert.match(before, /Take course assessment/);
+  const { store } = await import('../src/core/store.js');
+  store.recordExamAttempt({ scope:'course:black-scholes', scopeLabel:'Course: Black–Scholes Model', score:4, total:5, date:'2026-12-01T00:00:00.000Z' });
+  const after = coursePage('black-scholes');
+  assert.match(after, /80%/);
+  assert.match(after, /Retake assessment/);
+  store.resetProgress();
+});
+
+test('Phase 16 Stage 1C expands eight probability and statistics courses with deep-dive lessons', async () => {
+  const { phase16DepthExpansionStage1C } = await import('../src/data/courses/phase16-depth-expansion-stage1c.js');
+  const ids = ['conditional-probability','probability-distributions','random-variables','joint-distributions','mathematical-expectation','statistical-inference','hypothesis-testing','regression-analysis'];
+  assert.equal(Object.keys(phase16DepthExpansionStage1C).length, 8);
+  for (const id of ids) {
+    const course = courseCatalog.find(item => item.id === id);
+    const module = phase16DepthExpansionStage1C[id];
+    assert.equal(course.status, 'available');
+    assert.ok(module.lessons.length >= 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3 && section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.match(lesson.codingExercise.testCode, /assert/);
+    assert.ok(course.lessons.some(existing => existing.id === lesson.id));
+  }
+  assert.equal(courseCatalog.reduce((sum, course) => sum + course.lessons.length, 0), 371);
+});
+
+
+test('Phase 16 Stage 1D expands eight programming courses with deep-dive lessons', () => {
+  const ids = ['python-data-analysis','numpy','pandas','matplotlib-seaborn','scipy','object-oriented-python','sql-financial-data','algorithms-data-structures'];
+  assert.equal(Object.keys(phase16DepthExpansionStage1D).length, 8);
+  for (const id of ids) {
+    const course = courseCatalog.find(item => item.id === id);
+    const module = phase16DepthExpansionStage1D[id];
+    assert.ok(course, `${id} should exist in the catalog`);
+    assert.equal(module.lessons.length, 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3 && section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.match(lesson.codingExercise.testCode, /assert/);
+    assert.ok(course.lessons.some(existing => existing.id === lesson.id));
+  }
+});
+
+
+test('Phase 16 Stage 1E expands eight financial markets courses with deep-dive lessons', () => {
+  const ids = ['equity-markets','bonds-fixed-income','foreign-exchange','futures-forwards','options','swaps','interest-rate-products','portfolio-management'];
+  assert.equal(Object.keys(phase16DepthExpansionStage1E).length, 8);
+  for (const id of ids) {
+    const course = courseCatalog.find(item => item.id === id);
+    const module = phase16DepthExpansionStage1E[id];
+    assert.ok(course, `${id} should exist in the catalog`);
+    assert.equal(module.lessons.length, 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3 && section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.match(lesson.codingExercise.testCode, /assert/);
+    assert.ok(course.lessons.some(existing => existing.id === lesson.id));
+  }
+  assert.equal(courseCatalog.reduce((sum, course) => sum + course.lessons.length, 0), 371);
+});
+
+
+test('Phase 16 Stage 1F expands eight quantitative finance and asset-pricing courses', () => {
+  const ids = ['quant-finance-introduction','time-value-money','portfolio-theory','markowitz-optimization','capm','arbitrage-pricing-theory','binomial-option-pricing','financial-economics'];
+  assert.equal(Object.keys(phase16DepthExpansionStage1F).length, 8);
+  for (const id of ids) {
+    const course = courseCatalog.find(item => item.id === id);
+    const module = phase16DepthExpansionStage1F[id];
+    assert.ok(course, `${id} should exist in the catalog`);
+    assert.equal(module.lessons.length, 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3 && section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.match(lesson.codingExercise.testCode, /assert/);
+    assert.ok(course.lessons.some(existing => existing.id === lesson.id));
+  }
+  assert.equal(courseCatalog.reduce((sum, course) => sum + course.lessons.length, 0), 371);
+});
+
+
+test('Phase 16 Stage 1G expands probability, econometrics, time-series, and machine-learning courses', () => {
+  const ids = ['bayesian-statistics','multivariate-statistics','regression-analysis','time-series-analysis','financial-time-series','statistical-computing','machine-learning-trading','deep-learning-finance'];
+  assert.equal(Object.keys(phase16DepthExpansionStage1G).length, 8);
+  for (const id of ids) {
+    const course = courseCatalog.find(item => item.id === id);
+    const module = phase16DepthExpansionStage1G[id];
+    assert.ok(course, `${id} should exist in the catalog`);
+    assert.equal(module.lessons.length, 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3 && section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.match(lesson.codingExercise.testCode, /assert/);
+    assert.ok(course.lessons.some(existing => existing.id === lesson.id));
+  }
+  const regression = courseCatalog.find(item => item.id === 'regression-analysis');
+  assert.ok(regression.lessons.some(lesson => lesson.id === 'regression-ols-assumptions-diagnostics'), 'the earlier regression deep dive must be preserved');
+  assert.ok(regression.lessons.some(lesson => lesson.id === 'regression-analysis-econometric-identification-and-inference'), 'the new econometrics deep dive must be present');
+  assert.equal(courseCatalog.reduce((sum, course) => sum + course.lessons.length, 0), 371);
+});
+
+test('Phase 16 Stage 1H expands eight quantitative risk management courses', () => {
+  const ids = ['credit-risk','liquidity-risk','operational-risk','risk-var','risk-expected-shortfall','stress-testing','scenario-analysis','credit-scoring'];
+  assert.equal(Object.keys(phase16DepthExpansionStage1H).length, 8);
+  for (const id of ids) {
+    const course = courseCatalog.find(item => item.id === id);
+    const module = phase16DepthExpansionStage1H[id];
+    assert.ok(course, `${id} should exist in the catalog`);
+    assert.equal(module.lessons.length, 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3 && section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.match(lesson.codingExercise.testCode, /assert/);
+    assert.ok(course.lessons.some(existing => existing.id === lesson.id));
+  }
+  assert.equal(courseCatalog.reduce((sum, course) => sum + course.lessons.length, 0), 371);
+});
+
+
+test('Phase 16 Stage 1I expands eight advanced risk and financial modeling courses', () => {
+  const ids = ['counterparty-risk','financial-risk-modeling','risk-adjusted-performance','market-microstructure','credit-risk-modeling','interest-rate-modeling','numerical-methods-finance','ito-lemma'];
+  assert.equal(Object.keys(phase16DepthExpansionStage1I).length, 8);
+  for (const id of ids) {
+    const course = courseCatalog.find(item => item.id === id);
+    const module = phase16DepthExpansionStage1I[id];
+    assert.ok(course, `${id} should exist in the catalog`);
+    assert.equal(module.lessons.length, 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3 && section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.match(lesson.codingExercise.testCode, /assert/);
+    assert.ok(course.lessons.some(existing => existing.id === lesson.id));
+  }
+  assert.equal(courseCatalog.reduce((sum, course) => sum + course.lessons.length, 0), 371);
+});
+
+
+test('Phase 16 Stage 1J adds eight stochastic finance and tail-risk deep dives', () => {
+  assert.equal(Object.keys(phase16DepthExpansionStage1J).length, 8);
+  for (const [courseId, module] of Object.entries(phase16DepthExpansionStage1J)) {
+    assert.ok(courseCatalog.some(course => course.id === courseId), `Missing course ${courseId}`);
+    assert.equal(module.lessons.length, 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3));
+    assert.ok(lesson.sections.every(section => section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.ok(lesson.codingExercise.testCode.includes('assert'));
+  }
+});
+
+
+test('Phase 16 Stage 1K adds eight systematic trading and research deep dives', () => {
+  assert.equal(Object.keys(phase16DepthExpansionStage1K).length, 8);
+  for (const [courseId, module] of Object.entries(phase16DepthExpansionStage1K)) {
+    const course = courseCatalog.find(item => item.id === courseId);
+    assert.ok(course, `Missing course ${courseId}`);
+    assert.equal(module.lessons.length, 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3));
+    assert.ok(lesson.sections.every(section => section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.match(lesson.codingExercise.testCode, /assert/);
+    assert.ok(course.lessons.some(existing => existing.id === lesson.id));
+  }
+  assert.equal(courseCatalog.reduce((sum, course) => sum + course.lessons.length, 0), 371);
+});
+
+
+test('Phase 16 Stage 1L completes first-pass deep-dive coverage across all 90 courses', () => {
+  const expected = ['probability-introduction','python-fundamentals','cpp-quant-finance','git-software-development','financial-markets-introduction','financial-risk-management','financial-data-analysis','transaction-costs','market-risk-foundations'];
+  assert.deepEqual(Object.keys(phase16DepthExpansionStage1L).sort(), expected.sort());
+  for (const [courseId, module] of Object.entries(phase16DepthExpansionStage1L)) {
+    const course = courseCatalog.find(item => item.id === courseId);
+    assert.ok(course, `Missing course ${courseId}`);
+    assert.equal(module.lessons.length, 1);
+    const lesson = module.lessons[0];
+    assert.equal(lesson.sections.length, 8);
+    assert.ok(lesson.sections.every(section => section.body.length === 3));
+    assert.ok(lesson.sections.every(section => section.body.every(paragraph => paragraph.trim().split(/\s+/).length >= 25)));
+    assert.equal(lesson.knowledgeCheck.choices.length, 4);
+    assert.match(lesson.codingExercise.testCode, /assert/);
+    assert.ok(course.lessons.some(existing => existing.id === lesson.id));
+  }
+  assert.equal(Object.keys(allPhase16DepthExpansions).length, 90);
+  assert.equal(courseCatalog.reduce((sum, course) => sum + course.lessons.length, 0), 371);
 });
