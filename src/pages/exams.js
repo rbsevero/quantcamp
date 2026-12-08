@@ -79,10 +79,15 @@ export function assessmentPoolForScope(scope = 'all', includeCoding = true) {
     for (const lesson of course.lessons) {
       const check = lesson.knowledgeCheck;
       if (check) questions.push({
-        id:`kc:${course.id}:${lesson.id}`, type:'mcq', topic:course.title, q:check.prompt,
+        id:`kc:${course.id}:${lesson.id}`, type:'mcq', topic:course.title, q:check.prompt ?? check.question,
         opts:check.choices, a:check.answer, why:check.explanation,
         courseId:course.id, courseTitle:course.title, lessonId:lesson.id, lessonTitle:lesson.title
       });
+      (lesson.additionalChecks || []).forEach((extra, j) => questions.push({
+        id:`kc:${course.id}:${lesson.id}:${j + 2}`, type:'mcq', topic:course.title, q:extra.prompt ?? extra.question,
+        opts:extra.choices, a:extra.answer, why:extra.explanation,
+        courseId:course.id, courseTitle:course.title, lessonId:lesson.id, lessonTitle:lesson.title
+      }));
       const exercise = lesson.codingExercise;
       if (includeCoding && exercise) questions.push({
         id:`code:${course.id}:${lesson.id}`, type:'coding', topic:course.title, q:exercise.prompt,

@@ -181,14 +181,14 @@ async function runPythonCode(){
  catch(error){output.textContent=`${error.name||'PythonError'}: ${error.message||error}`;}
  finally{btn.disabled=false;btn.textContent='▶ Run code';}
 }
-function checkLessonKnowledge(courseId, lessonId){
- const course=getCourse(courseId),lesson=course?.lessons.find(item=>item.id===lessonId),check=lesson?.knowledgeCheck;
- const selected=document.querySelector(`input[name="lesson-check-${lessonId}"]:checked`);
- const feedback=document.getElementById(`lesson-check-feedback-${lessonId}`);
+function checkLessonKnowledge(courseId, lessonId, index=0){
+ const course=getCourse(courseId),lesson=course?.lessons.find(item=>item.id===lessonId),check=index?lesson?.additionalChecks?.[index-1]:lesson?.knowledgeCheck,sfx=index?`-${index}`:'';
+ const selected=document.querySelector(`input[name="lesson-check-${lessonId}${sfx}"]:checked`);
+ const feedback=document.getElementById(`lesson-check-feedback-${lessonId}${sfx}`);
  if(!check||!feedback)return;
  if(!selected){feedback.className='assessment-feedback is-wrong';feedback.textContent='Choose an answer before checking.';return;}
  const correct=Number(selected.value)===check.answer;
- store.recordLessonCheck({courseId,lessonId,correct,at:new Date().toISOString()});
+ store.recordLessonCheck({courseId,lessonId,correct,at:new Date().toISOString(),...(index?{checkIndex:index}:{})});
  feedback.className=`assessment-feedback ${correct?'is-correct':'is-wrong'}`;
  feedback.innerHTML=`<strong>${correct?'Correct.':'Not quite.'}</strong> ${escapeHtml(check.explanation)}`;
 }
@@ -463,7 +463,7 @@ document.addEventListener('click', async (event) => {
     toast(store.get().bookmarks.includes(actionButton.dataset.course) ? 'Course bookmarked.' : 'Bookmark removed.');
     return;
   }
-  if (action === 'lesson-check') { checkLessonKnowledge(actionButton.dataset.course, actionButton.dataset.lesson); return; }
+  if (action === 'lesson-check') { checkLessonKnowledge(actionButton.dataset.course, actionButton.dataset.lesson, Number(actionButton.dataset.checkIndex || 0)); return; }
   if (action === 'lesson-code-hint') { showLessonCodeHint(actionButton.dataset.course, actionButton.dataset.lesson); return; }
   if (action === 'lesson-code-reset') { resetLessonCode(actionButton.dataset.course, actionButton.dataset.lesson); return; }
   if (action === 'lesson-code-solution') { showLessonCodeSolution(actionButton.dataset.course, actionButton.dataset.lesson); return; }

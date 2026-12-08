@@ -1,12 +1,13 @@
 {
   "name": "quantcamp",
-  "version": "2.8.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
     "serve:static": "python3 -m http.server 8000",
     "test": "node --test",
-    "validate:courses": "node scripts/validate-courses.mjs"
+    "validate:courses": "node scripts/validate-courses.mjs",
+    "test:python-stage-d": "node scripts/run-stage-d-python.mjs"
   }
 }

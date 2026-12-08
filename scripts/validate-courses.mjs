@@ -12,7 +12,11 @@ import { phase16DepthExpansionStage1I } from '../src/data/courses/phase16-depth-
 import { phase16DepthExpansionStage1J } from '../src/data/courses/phase16-depth-expansion-stage1j.js';
 import { phase16DepthExpansionStage1K } from '../src/data/courses/phase16-depth-expansion-stage1k.js';
 import { phase16DepthExpansionStage1L } from '../src/data/courses/phase16-depth-expansion-stage1l.js';
-const allDepthExpansions = [phase16DepthExpansions, phase16DepthExpansionStage1B, phase16DepthExpansionStage1C, phase16DepthExpansionStage1D, phase16DepthExpansionStage1E, phase16DepthExpansionStage1F, phase16DepthExpansionStage1G, phase16DepthExpansionStage1H, phase16DepthExpansionStage1I, phase16DepthExpansionStage1J, phase16DepthExpansionStage1K, phase16DepthExpansionStage1L].reduce((merged, batch) => {
+import { phase17DepthExpansionStageA } from '../src/data/courses/phase17-depth-expansion-stage-a.js';
+import { phase17DepthExpansionStageB } from '../src/data/courses/phase17-depth-expansion-stage-b.js';
+import { phase17DepthExpansionStageC } from '../src/data/courses/phase17-depth-expansion-stage-c.js';
+import { phase17DepthExpansionStageD } from '../src/data/courses/phase17-depth-expansion-stage-d.js';
+const allDepthExpansions = [phase16DepthExpansions, phase16DepthExpansionStage1B, phase16DepthExpansionStage1C, phase16DepthExpansionStage1D, phase16DepthExpansionStage1E, phase16DepthExpansionStage1F, phase16DepthExpansionStage1G, phase16DepthExpansionStage1H, phase16DepthExpansionStage1I, phase16DepthExpansionStage1J, phase16DepthExpansionStage1K, phase16DepthExpansionStage1L, phase17DepthExpansionStageA, phase17DepthExpansionStageB, phase17DepthExpansionStageC, phase17DepthExpansionStageD].reduce((merged, batch) => {
   for (const [courseId, module] of Object.entries(batch)) {
     const previous = merged[courseId];
     merged[courseId] = previous ? { minutes: previous.minutes + module.minutes, outcomes: [...previous.outcomes, ...module.outcomes], lessons: [...previous.lessons, ...module.lessons] } : module;
@@ -48,25 +52,28 @@ for (const [courseId, module] of Object.entries(phase5Courses)) {
   }
 }
 for (const [courseId, module] of Object.entries(allDepthExpansions)) {
-  if (!catalogIds.has(courseId)) errors.push(`Phase 16 ${courseId}: not found in the course catalog`);
-  if (!Number.isInteger(module.minutes) || module.minutes < 1) errors.push(`Phase 16 ${courseId}: invalid additional duration`);
-  if (!module.outcomes?.length) errors.push(`Phase 16 ${courseId}: expected additional learning outcomes`);
-  if (!Array.isArray(module.lessons) || module.lessons.length < 1) errors.push(`Phase 16 ${courseId}: expected at least one deep-dive lesson`);
+  if (!catalogIds.has(courseId)) errors.push(`Curriculum expansion ${courseId}: not found in the course catalog`);
+  if (!Number.isInteger(module.minutes) || module.minutes < 1) errors.push(`Curriculum expansion ${courseId}: invalid additional duration`);
+  if (!module.outcomes?.length) errors.push(`Curriculum expansion ${courseId}: expected additional learning outcomes`);
+  if (!Array.isArray(module.lessons) || module.lessons.length < 1) errors.push(`Curriculum expansion ${courseId}: expected at least one deep-dive lesson`);
   const existingCourse = courseCatalog.find(course => course.id === courseId);
   for (const lesson of module.lessons ?? []) {
-    if ((existingCourse?.lessons.filter(item => item.id === lesson.id).length ?? 0) > 1) errors.push(`Phase 16 ${courseId}: duplicate lesson id ${lesson.id}`);
-    if (!lesson.objectives?.length || !lesson.keyTerms?.length) errors.push(`Phase 16 ${courseId}/${lesson.id}: learning objectives and key terms are required`);
-    if (!Array.isArray(lesson.sections) || lesson.sections.length < 8) errors.push(`Phase 16 ${courseId}/${lesson.id}: expected at least eight deep instructional sections`);
+    if ((existingCourse?.lessons.filter(item => item.id === lesson.id).length ?? 0) > 1) errors.push(`Curriculum expansion ${courseId}: duplicate lesson id ${lesson.id}`);
+    if (!lesson.objectives?.length || !lesson.keyTerms?.length) errors.push(`Curriculum expansion ${courseId}/${lesson.id}: learning objectives and key terms are required`);
+    if (!Array.isArray(lesson.sections) || lesson.sections.length < 8) errors.push(`Curriculum expansion ${courseId}/${lesson.id}: expected at least eight deep instructional sections`);
     for (const section of lesson.sections ?? []) {
-      if (!section.heading || !Array.isArray(section.body) || section.body.length < 3) errors.push(`Phase 16 ${courseId}/${lesson.id}: each section needs a heading and at least three explanatory paragraphs`);
+      if (!section.heading || !Array.isArray(section.body) || section.body.length < 3) errors.push(`Curriculum expansion ${courseId}/${lesson.id}: each section needs a heading and at least three explanatory paragraphs`);
       for (const paragraph of section.body ?? []) {
-        if (typeof paragraph !== 'string' || paragraph.trim().split(/\s+/).length < 25) errors.push(`Phase 16 ${courseId}/${lesson.id}: explanatory paragraphs must be substantive (at least 25 words)`);
+        if (typeof paragraph !== 'string' || paragraph.trim().split(/\s+/).length < 25) errors.push(`Curriculum expansion ${courseId}/${lesson.id}: explanatory paragraphs must be substantive (at least 25 words)`);
       }
     }
     const check = lesson.knowledgeCheck;
-    if (!check || !Array.isArray(check.choices) || check.choices.length < 4 || !Number.isInteger(check.answer) || check.answer < 0 || check.answer >= check.choices.length || !check.explanation) errors.push(`Phase 16 ${courseId}/${lesson.id}: invalid knowledge check`);
+    if (!check || !Array.isArray(check.choices) || check.choices.length < 4 || !Number.isInteger(check.answer) || check.answer < 0 || check.answer >= check.choices.length || !check.explanation) errors.push(`Curriculum expansion ${courseId}/${lesson.id}: invalid knowledge check`);
+    for (const [index, extra] of (lesson.additionalChecks || []).entries()) {
+      if (!(extra.prompt ?? extra.question) || !Array.isArray(extra.choices) || extra.choices.length < 4 || !Number.isInteger(extra.answer) || extra.answer < 0 || extra.answer >= extra.choices.length || !extra.explanation) errors.push(`Curriculum expansion ${courseId}/${lesson.id}: additional check ${index + 2} is incomplete`);
+    }
     const coding = lesson.codingExercise;
-    if (!coding?.prompt || !coding?.starterCode || !coding?.testCode?.includes('assert') || !coding?.hint || !coding?.solutionCode) errors.push(`Phase 16 ${courseId}/${lesson.id}: incomplete coding exercise`);
+    if (!coding?.prompt || !coding?.starterCode || !coding?.testCode?.includes('assert') || !coding?.hint || !coding?.solutionCode) errors.push(`Curriculum expansion ${courseId}/${lesson.id}: incomplete coding exercise`);
   }
 }
 if (errors.length) {

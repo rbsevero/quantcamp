@@ -63,3 +63,24 @@ These batches are merged by `registry.js`; course modules remain data-only. `pha
 
 - `phase16-depth-expansion-stage1k.js`: systematic trading deep dives covering statistical arbitrage, mean reversion, momentum, factor models, pairs trading, robust portfolio optimization, algorithmic trading controls, and realistic backtesting.
 - `phase16-depth-expansion-stage1l.js`: final first-pass coverage for probability foundations, Python, C++, Git, financial markets, integrated risk management, financial data analysis, transaction costs, and market risk. The Stage 1L merge completes deep-dive coverage across all 90 catalog courses.
+
+## Phase 17 · Stage A
+
+`phase17-depth-expansion-stage-a.js` begins the second-lesson sequence for four core mathematical and statistical courses: Multivariable Calculus, Linear Algebra, Probability Distributions, and Statistical Inference. These lessons extend first-pass introductions with optimization curvature and KKT conditions, spectral methods and PCA, copula dependence and tail risk, and likelihood-based estimation and asymptotic inference. Preserve the eight-section standard, three substantive paragraphs per section, measurable objectives, key terms, a four-option explained knowledge check, and an executable assertion-backed Python exercise.
+
+
+## Phase 17 · Stage B
+
+`phase17-depth-expansion-stage-b.js` adds second lessons to Ordinary Differential Equations, Partial Differential Equations, Stochastic Processes, and Brownian Motion. The sequence moves from deterministic dynamic stability and diffusion PDEs to information filtrations, Markov and martingale structure, and Brownian scaling and bridge simulation. Maintain the same eight-section, three-paragraph standard and include assumptions, financial interpretation, numerical limitations, a four-option explained checkpoint, and an executable Python reference solution. Register the batch in the curriculum merger, course validator, and smoke tests; do not alter existing lesson identifiers.
+
+
+## Phase 17 · Stage C — stochastic finance, derivatives, and simulation
+
+Stage C adds second lessons to Geometric Brownian Motion, Stochastic Calculus, Black–Scholes Model, and Monte Carlo Simulation. The sequence connects Itô derivations to lognormal calibration, stochastic numerical schemes, option Greeks and implied volatility, and variance-reduced Monte Carlo estimators. Each lesson uses eight sections with three substantive paragraphs, measurable objectives, key terms, a four-choice knowledge check, and an executable assertion-backed Python challenge.
+
+
+## Phase 17 · Stage D — time series, volatility, inference, and causal regression
+
+Stage D adds second lessons to Time Series Analysis (ARMA workflow), Financial Time Series (GARCH volatility), Statistical Inference (bootstrap, robust inference, multiple testing), and Regression Analysis (endogeneity, IV, difference-in-differences). The module keeps its lessons in a `content` array of items (`courseId`, `lessonId`, objectives, terms, sections, one check plus `extra` checks, one coding exercise); code fields are template literals. Run `npm run test:python-stage-d` to execute every reference solution and confirm each starter fails, then `npm run validate:courses` and `npm test`.
+
+Optional `additionalChecks` (array of `{prompt, choices, answer, explanation}`) adds questions after `knowledgeCheck`; the validator requires four choices, a valid answer index, and an explanation for each.

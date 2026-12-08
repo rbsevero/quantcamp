@@ -11,8 +11,12 @@ import { phase16DepthExpansionStage1I } from './courses/phase16-depth-expansion-
 import { phase16DepthExpansionStage1J } from './courses/phase16-depth-expansion-stage1j.js';
 import { phase16DepthExpansionStage1K } from './courses/phase16-depth-expansion-stage1k.js';
 import { phase16DepthExpansionStage1L } from './courses/phase16-depth-expansion-stage1l.js';
+import { phase17DepthExpansionStageA } from './courses/phase17-depth-expansion-stage-a.js';
+import { phase17DepthExpansionStageB } from './courses/phase17-depth-expansion-stage-b.js';
+import { phase17DepthExpansionStageC } from './courses/phase17-depth-expansion-stage-c.js';
+import { phase17DepthExpansionStageD } from './courses/phase17-depth-expansion-stage-d.js';
 
-const allPhase16DepthExpansions = [phase16DepthExpansions, phase16DepthExpansionStage1B, phase16DepthExpansionStage1C, phase16DepthExpansionStage1D, phase16DepthExpansionStage1E, phase16DepthExpansionStage1F, phase16DepthExpansionStage1G, phase16DepthExpansionStage1H, phase16DepthExpansionStage1I, phase16DepthExpansionStage1J, phase16DepthExpansionStage1K, phase16DepthExpansionStage1L].reduce((merged, batch) => {
+const allPhase16DepthExpansions = [phase16DepthExpansions, phase16DepthExpansionStage1B, phase16DepthExpansionStage1C, phase16DepthExpansionStage1D, phase16DepthExpansionStage1E, phase16DepthExpansionStage1F, phase16DepthExpansionStage1G, phase16DepthExpansionStage1H, phase16DepthExpansionStage1I, phase16DepthExpansionStage1J, phase16DepthExpansionStage1K, phase16DepthExpansionStage1L, phase17DepthExpansionStageA, phase17DepthExpansionStageB, phase17DepthExpansionStageC, phase17DepthExpansionStageD].reduce((merged, batch) => {
   for (const [courseId, module] of Object.entries(batch)) {
     const previous = merged[courseId];
     merged[courseId] = previous ? {

@@ -164,6 +164,37 @@
               "type": "string",
               "minLength": 2
             }
+          },
+          "additionalChecks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "prompt",
+                "choices",
+                "answer",
+                "explanation"
+              ],
+              "properties": {
+                "prompt": {
+                  "type": "string"
+                },
+                "choices": {
+                  "type": "array",
+                  "minItems": 2,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "answer": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "explanation": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
