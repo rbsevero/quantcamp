@@ -2,7 +2,7 @@ import { esc, initials } from '../core/utils.js';
 import { store } from '../core/store.js';
 
 const navItems = [
-  {id:'dashboard', label:'Dashboard', icon:'▦', section:'LEARN'},
+  {id:'dashboard', label:'Learn home', icon:'⌂', section:'LEARN'},
   {id:'paths', label:'Learning paths', icon:'⌘'},
   {id:'courses', label:'Course catalog', icon:'▤'},
   {id:'practice', label:'Practice lab', icon:'⌁', section:'PRACTICE'},
@@ -12,12 +12,15 @@ const navItems = [
   {id:'projects', label:'Quant projects', icon:'◫', section:'APPLY'},
   {id:'exams', label:'Assessments', icon:'▧'},
   {id:'progress', label:'Progress & analytics', icon:'↗', section:'TRACK'},
+  {id:'plan', label:'Study planner', icon:'▦'},
   {id:'library', label:'Reference library', icon:'▥', section:'RESOURCES'},
   {id:'profile', label:'Profile & settings', icon:'⚙'}
 ];
 
 export function renderShell(content, activePage = 'dashboard') {
   const profile = store.get().profile;
+  const game = store.get().gamification;
+  const streak = store.getCurrentStreak();
   const nav = navItems.map((item) => {
     const section = item.section ? `<div class="nav-section-label">${item.section}</div>` : '';
     const cls = `nav-link ${activePage === item.id ? 'active' : ''} ${item.locked ? 'nav-locked' : ''}`;
@@ -30,15 +33,15 @@ export function renderShell(content, activePage = 'dashboard') {
         <a class="brand-lockup" href="#/dashboard" aria-label="QuantCamp home"><span class="brand-mark">Q<span>·</span></span><span class="brand-name">quant<span>camp</span><small>THE QUANT LEARNING LAB</small></span></a>
         <div class="sidebar-scroll"><nav class="main-nav">${nav}</nav></div>
         <div class="sidebar-bottom">
-          <div class="sidebar-plan"><div class="plan-icon">✦</div><div><strong>QuantCamp workspace</strong><span>Your learning progress is saved on this device.</span></div></div>
+          <div class="sidebar-plan"><div class="plan-icon">∑</div><div><strong>Your quant journey</strong><span>Progress is saved on this device.</span></div></div>
           <button class="sidebar-user" data-route="profile"><span class="avatar">${esc(initials(profile.name))}</span><span class="user-meta"><strong>${esc(profile.name)}</strong><small>${esc(profile.careerGoal)}</small></span><span class="user-more">•••</span></button>
         </div>
       </aside>
       <div class="main-column">
         <header class="topbar">
           <button class="icon-button mobile-menu" data-action="toggle-menu" aria-label="Toggle navigation">☰</button>
-          <div class="topbar-context"><span class="live-dot"></span><span>QUANTCAMP LEARNING ENVIRONMENT</span><span class="topbar-divider">/</span><span class="topbar-current">${activePage.replaceAll('-', ' ').toUpperCase()}</span></div>
-          <div class="topbar-actions"><span class="saved-indicator"><span class="saved-dot"></span> Progress saved locally</span><button class="theme-toggle" data-action="toggle-theme" title="Toggle color theme" aria-label="Toggle color theme">${profile.theme === 'dark' ? '☼' : '☾'}</button></div>
+          <div class="topbar-context"><span class="live-dot"></span><span>QUANTCAMP LEARNING ADVENTURE</span><span class="topbar-divider">/</span><span class="topbar-current">${activePage.replaceAll('-', ' ').toUpperCase()}</span></div>
+          <div class="topbar-actions"><div class="qc-header-stats"><span title="Current consecutive learning days">🔥 <b>${streak}</b><small>STREAK</small></span><span title="Total experience points">✦ <b>${game.totalXP}</b><small>XP</small></span>${game.heartsEnabled ? `<span title="Practice hearts">♥ <b>${game.hearts}/${game.maxHearts}</b><small>HEARTS</small></span>` : ''}</div><span class="saved-indicator"><span class="saved-dot"></span> Progress saved locally</span><button class="theme-toggle" data-action="toggle-theme" title="Toggle color theme" aria-label="Toggle color theme">${profile.theme === 'dark' ? '☼' : '☾'}</button></div>
         </header>
         <main class="page-content" id="page-content">${content}</main>
         <footer class="page-footer"><span>QUANTCAMP <span class="footer-dot">·</span> LEARNING PLATFORM · BETA</span><span>Learn the math. Build the models. Understand the risk.</span></footer>

@@ -115,6 +115,11 @@ test('Phase 16 Stage 1B adds twelve deep-dive lessons across six mathematical co
 test('Stage 1B deep-dive lessons render in the existing reader and course assessment pool', async () => {
   globalThis.localStorage = new MemoryStorage();
   const { lessonPage, coursePage } = await import('../src/pages/course.js');
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
+  const pdeCourse = courseCatalog.find(course => course.id === 'partial-differential-equations');
+  const targetIndex = pdeCourse.lessons.findIndex(item => item.id === 'pde-black-scholes-derivation');
+  pdeCourse.lessons.slice(0, targetIndex).forEach(item => store.completeLesson(pdeCourse.id, item.id));
   const lesson = lessonPage('partial-differential-equations', 'pde-black-scholes-derivation');
   assert.match(lesson, /Deriving the Black–Scholes PDE/);
   assert.match(lesson, /delta-hedged portfolio/);
@@ -132,6 +137,11 @@ test('Stage 1B deep-dive lessons render in the existing reader and course assess
 test('deep-dive lesson reader displays objectives and key terms', async () => {
   globalThis.localStorage = new MemoryStorage();
   const { lessonPage, coursePage } = await import('../src/pages/course.js');
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
+  const mathCourse = courseCatalog.find(course => course.id === 'mathematical-foundations');
+  const targetIndex = mathCourse.lessons.findIndex(item => item.id === 'math-foundations-compounding-conventions');
+  mathCourse.lessons.slice(0, targetIndex).forEach(item => store.completeLesson(mathCourse.id, item.id));
   const html = lessonPage('mathematical-foundations', 'math-foundations-compounding-conventions');
   assert.match(html, /LEARNING OBJECTIVES/);
   assert.match(html, /KEY TERMS/);
@@ -514,10 +524,11 @@ test('Phase 15 builds course, path, and cumulative assessments from published le
 test('Phase 15 course pages show a focused mastery assessment and latest course-specific score', async () => {
   globalThis.localStorage = new MemoryStorage();
   const { coursePage } = await import('../src/pages/course.js');
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
   const before = coursePage('black-scholes');
   assert.match(before, /COURSE MASTERY CHECK/);
   assert.match(before, /Take course assessment/);
-  const { store } = await import('../src/core/store.js');
   store.recordExamAttempt({ scope:'course:black-scholes', scopeLabel:'Course: Black–Scholes Model', score:4, total:5, date:'2026-12-01T00:00:00.000Z' });
   const after = coursePage('black-scholes');
   assert.match(after, /80%/);
@@ -803,8 +814,11 @@ test('every knowledge check exposes question text and the lesson page renders it
   globalThis.localStorage = new MemoryStorage();
   const { lessonPage } = await import('../src/pages/course.js');
   let checked = 0;
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
   for (const course of courseCatalog) {
-    for (const lesson of course.lessons) {
+    for (const [lessonIndex, lesson] of course.lessons.entries()) {
+      course.lessons.slice(0, lessonIndex).forEach(prior => { if (!store.isLessonComplete(course.id, prior.id)) store.completeLesson(course.id, prior.id); });
       const check = lesson.knowledgeCheck;
       if (!check) continue;
       const text = check.prompt ?? check.question;
@@ -820,6 +834,8 @@ test('every knowledge check exposes question text and the lesson page renders it
 test('Stage D lessons carry three valid multiple-choice questions that render and enter the exam pool', async () => {
   globalThis.localStorage = new MemoryStorage();
   const { lessonPage } = await import('../src/pages/course.js');
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
   assert.equal(EXTRA_MCQ, 8);
   for (const [courseId, module] of Object.entries(phase17DepthExpansionStageD)) {
     const lesson = module.lessons[0];
@@ -832,13 +848,141 @@ test('Stage D lessons carry three valid multiple-choice questions that render an
       assert.ok(Number.isInteger(item.answer) && item.answer >= 0 && item.answer < 4);
       assert.ok(item.explanation.length > 100);
     }
+    const course = courseCatalog.find(item => item.id === courseId);
+    const targetIndex = course.lessons.findIndex(item => item.id === lesson.id);
+    course.lessons.slice(0, targetIndex).forEach(prior => { if (!store.isLessonComplete(courseId, prior.id)) store.completeLesson(courseId, prior.id); });
     const html = lessonPage(courseId, lesson.id);
     assert.equal((html.match(/data-action="lesson-check"/g) || []).length, 3);
     for (const index of [0, 1, 2]) assert.ok(html.includes(`data-check-index="${index}"`));
     assert.ok(html.includes('KNOWLEDGE CHECK 3 OF 3'));
     assert.ok(html.includes(`name="lesson-check-${lesson.id}-2"`) && html.includes(`name="lesson-check-${lesson.id}"`));
   }
+  const multi = courseCatalog.find(item => item.id === 'multivariable-calculus');
+  const oldIndex = multi.lessons.findIndex(item => item.id === 'multivariable-optimization-and-sensitivity');
+  multi.lessons.slice(0, oldIndex).forEach(prior => { if (!store.isLessonComplete('multivariable-calculus', prior.id)) store.completeLesson('multivariable-calculus', prior.id); });
   const old = lessonPage('multivariable-calculus', 'multivariable-optimization-and-sensitivity');
   assert.equal((old.match(/data-action="lesson-check"/g) || []).length, 1);
   assert.ok(!old.includes('OF 1') && old.includes('KNOWLEDGE CHECK</div>'));
+});
+
+test('Stage F awards lesson XP once and unlocks the first-lesson achievement', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
+  const first = store.completeLesson('mathematical-foundations', 'functions-notation', { minutes: 10 });
+  const xpAfterFirst = store.get().gamification.totalXP;
+  assert.equal(first.awarded, true);
+  assert.equal(store.get().gamification.achievements.includes('first-lesson'), true);
+  assert.ok(xpAfterFirst >= 20);
+  const second = store.completeLesson('mathematical-foundations', 'functions-notation', { minutes: 10 });
+  assert.equal(second.awarded, false);
+  assert.equal(store.get().gamification.totalXP, xpAfterFirst);
+  store.resetProgress();
+});
+
+test('Stage F deduplicates practice and coding XP, applies hearts, and restores a heart through mistake review', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
+  store.recordPracticeAttempt({ questionId: 'p1', correct: false, subject: 'Probability', at: new Date().toISOString() });
+  assert.equal(store.get().gamification.hearts, 4);
+  store.recordPracticeAttempt({ questionId: 'p1', correct: true, review: true, subject: 'Probability', at: new Date().toISOString() });
+  assert.equal(store.get().gamification.hearts, 5);
+  const afterReview = store.get().gamification.totalXP;
+  store.recordPracticeAttempt({ questionId: 'p1', correct: true, review: true, subject: 'Probability', at: new Date().toISOString() });
+  assert.equal(store.get().gamification.totalXP, afterReview);
+  store.recordCodingAttempt({ courseId: 'python-fundamentals', lessonId: 'variables', correct: true, at: new Date().toISOString() });
+  const afterCoding = store.get().gamification.totalXP;
+  store.recordCodingAttempt({ courseId: 'python-fundamentals', lessonId: 'variables', correct: true, at: new Date().toISOString() });
+  assert.equal(store.get().gamification.totalXP, afterCoding);
+  store.setDailyGoal(30);
+  assert.equal(store.get().gamification.dailyGoal, 30);
+  store.setDailyGoal(17);
+  assert.equal(store.get().gamification.dailyGoal, 30);
+  store.setHeartsEnabled(false);
+  assert.equal(store.get().gamification.heartsEnabled, false);
+  store.resetProgress();
+});
+
+test('Stage F tracks local-calendar streaks and unlocks the seven-day badge', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
+  for (let offset = 6; offset >= 0; offset--) {
+    const day = new Date();
+    day.setHours(12, 0, 0, 0);
+    day.setDate(day.getDate() - offset);
+    store.recordLearningActivity(day);
+  }
+  assert.equal(store.getCurrentStreak(), 7);
+  assert.ok(store.get().gamification.streakBest >= 7);
+  assert.ok(store.get().gamification.achievements.includes('streak-7'));
+  store.resetProgress();
+});
+
+test('Stage F dashboard renders daily goals, local league disclosure, hearts, and achievement states', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
+  const { dashboardPage } = await import('../src/pages/dashboard.js');
+  const html = dashboardPage();
+  assert.match(html, /DAILY QUEST/);
+  assert.match(html, /WEEKLY XP LEAGUE/);
+  assert.match(html, /Local demonstration only/);
+  assert.match(html, /PRACTICE HEARTS/);
+  assert.match(html, /Achievements/);
+  store.resetProgress();
+});
+
+test('Stage F awards lesson-check and assessment XP once per check or assessment scope', async () => {
+  globalThis.localStorage = new MemoryStorage();
+  const { store } = await import('../src/core/store.js');
+  store.resetProgress();
+  const check = { courseId: 'black-scholes', lessonId: 'bs-formula-greeks', correct: true, checkIndex: 1, at: new Date().toISOString() };
+  store.recordLessonCheck(check);
+  const afterCheck = store.get().gamification.totalXP;
+  store.recordLessonCheck(check);
+  assert.equal(store.get().gamification.totalXP, afterCheck);
+  const exam = { scope: 'course:black-scholes', score: 4, total: 5, date: new Date().toISOString() };
+  store.recordExamAttempt(exam);
+  const afterPass = store.get().gamification.totalXP;
+  assert.equal(afterPass, afterCheck + 30);
+  store.recordExamAttempt(exam);
+  assert.equal(store.get().gamification.totalXP, afterPass);
+  assert.ok(store.getWeeklyXP() >= 34);
+  store.resetProgress();
+});
+
+import { interactiveExercises } from '../src/data/interactive-exercises.js';
+import { renderInteractiveExercise, validateInteractiveExercise } from '../src/core/lesson-engine.js';
+
+test('Stage G includes reusable exercises for all requested non-coding interaction types', () => {
+  const types = new Set(Object.values(interactiveExercises).flat().map(item => item.type));
+  for (const type of ['numeric','formula','truefalse','matching','ordering','short-answer']) assert.ok(types.has(type), `Missing ${type} exercise`);
+  assert.ok(Object.values(interactiveExercises).flat().every(item => item.id && item.prompt && item.explanation));
+});
+
+test('Stage G renders interactive exercise markup without replacing legacy checks', () => {
+  const exercise = interactiveExercises['partial-derivatives'][0];
+  const html = renderInteractiveExercise(exercise, 'multivariable-calculus', 'partial-derivatives', 0);
+  assert.match(html, /INTERACTIVE EXERCISE · NUMERIC/);
+  assert.match(html, /submit-interactive-exercise/);
+  assert.match(html, /exercise-answer-partial-numeric-1/);
+});
+
+test('Stage G numerical validator accepts tolerance and scientific notation', () => {
+  globalThis.CSS = { escape: value => value };
+  const exercise = interactiveExercises['partial-derivatives'][0];
+  const root = { querySelector: () => ({ value: '1.2e1' }) };
+  assert.equal(validateInteractiveExercise(exercise, root).correct, true);
+  const wrongRoot = { querySelector: () => ({ value: '12.01' }) };
+  assert.equal(validateInteractiveExercise(exercise, wrongRoot).correct, false);
+});
+
+test('Stage G exercises appear inside the existing university lesson reader', async () => {
+  const { lessonPage } = await import('../src/pages/course.js');
+  const html = lessonPage('multivariable-calculus', 'partial-derivatives');
+  assert.match(html, /Numerical sensitivity/);
+  assert.match(html, /Complete the derivative/);
+  assert.match(html, /EXECUTABLE PYTHON CHALLENGE/);
 });

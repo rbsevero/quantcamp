@@ -7,8 +7,11 @@ import { pathsPage } from './pages/paths.js';
 import { coursesPage } from './pages/courses.js';
 import { coursePage, lessonPage } from './pages/course.js';
 import { progressPage } from './pages/progress.js';
+import { studyPlanPage, studyPlanFormToPlan } from './pages/study-plan.js';
+import { generateStudyPlan } from './core/study-planner.js';
 import { profilePage } from './pages/profile.js';
-import { practicePage, renderPracticeQuestion, submitPractice, practiceHint, nextPractice } from './pages/practice.js';
+import { practicePage, practiceBank, renderPracticeQuestion, submitPractice, practiceHint, nextPractice, nextReviewPractice, renderAdaptivePracticeQuestion, renderAdaptivePracticeFeedback } from './pages/practice.js';
+import { buildAdaptivePracticeSession } from './core/adaptive-practice.js';
 import { playgroundPage } from './pages/playground.js';
 import { projectsPage, projectDetail, projectStarterCode, datasetExplorerMarkup, returnRiskMarkup } from './pages/projects.js';
 import { getDataset } from './data/datasets.js';
@@ -18,6 +21,8 @@ import { gradeNumericAnswer, gradeWrittenAnswer, buildExamDiagnostics } from './
 import { libraryPage, refs as referenceItems } from './pages/library.js';
 import { roadmapPage } from './pages/roadmap.js';
 import { tutorPage, starters as tutorStarters } from './pages/tutor.js';
+import { interactiveExercises } from './data/interactive-exercises.js';
+import { validateInteractiveExercise } from './core/lesson-engine.js';
 
 const root = document.getElementById('app');
 
@@ -40,6 +45,80 @@ function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+function getAdaptivePracticePool() {
+  const curriculumQuestions = assessmentPoolForScope('all', false)
+    .filter(question => question.type === 'mcq' && question.courseId && question.lessonId);
+  const starterQuestions = practiceBank.map(question => {
+    const course = getCourse(question.courseId);
+    const lesson = course?.lessons.find(item => item.id === question.lessonId);
+    if (!course || !lesson) return null;
+    return {
+      id: `starter:${question.id}`, type: 'mcq', topic: question.topic,
+      q: question.q, opts: question.choices, a: question.answer, why: question.explain,
+      courseId: course.id, courseTitle: course.title,
+      lessonId: lesson.id, lessonTitle: lesson.title,
+      difficulty: question.level, subject: question.subject
+    };
+  }).filter(Boolean);
+  const merged = [...curriculumQuestions, ...starterQuestions];
+  return [...new Map(merged.map(question => [question.id, question])).values()];
+}
+
+function adaptiveQuestionById(questionId) {
+  return getAdaptivePracticePool().find(question => question.id === questionId) || null;
+}
+
+function renderCurrentAdaptiveQuestion() {
+  const active = store.get().activeAdaptivePracticeSession;
+  if (!active) return;
+  // Remove the launcher while a session is active so a second click cannot
+  // accidentally abandon and replace the learner's current session.
+  document.querySelector('.adaptive-session-controls, .adaptive-session-resume')?.remove();
+  const questionId = active.questionIds?.[active.currentIndex];
+  const question = questionId ? adaptiveQuestionById(questionId) : null;
+  if (!question) {
+    store.abandonAdaptivePracticeSession();
+    toast('The saved session could not be restored because a question is no longer available. Start a new session.', 'info');
+    renderCurrent();
+    return;
+  }
+  renderAdaptivePracticeQuestion(question, active, active.currentIndex);
+}
+
+function startAdaptivePractice() {
+  const count = Number(document.getElementById('adaptive-session-count')?.value || 5);
+  const result = buildAdaptivePracticeSession(store.get(), getAdaptivePracticePool(), { count });
+  if (!result.valid) { toast(result.reason || 'No adaptive practice questions are currently available.', 'info'); return; }
+  store.startAdaptivePracticeSession(result.session);
+  renderCurrentAdaptiveQuestion();
+}
+
+function submitAdaptivePractice(questionId) {
+  const active = store.get().activeAdaptivePracticeSession;
+  if (!active || active.questionIds?.[active.currentIndex] !== questionId) return;
+  const question = adaptiveQuestionById(questionId);
+  const selected = document.querySelector('input[name="adaptive-practice-answer"]:checked');
+  const feedback = document.getElementById('adaptive-practice-feedback');
+  if (!question || !feedback) return;
+  if (!selected) { feedback.innerHTML = '<p class="feedback-wrong">Select an answer before submitting.</p>'; return; }
+  if (selected.disabled) return;
+  const game = store.get().gamification;
+  if (game.heartsEnabled && game.hearts <= 0) {
+    feedback.innerHTML = '<p class="feedback-wrong">You are out of hearts for graded practice. Turn hearts off or use mistake review to earn one back.</p>';
+    return;
+  }
+  const correct = Number(selected.value) === Number(question.a);
+  const at = new Date().toISOString();
+  store.recordPracticeAttempt({
+    questionId: question.id, courseId: question.courseId, lessonId: question.lessonId,
+    topic: question.topic || question.lessonTitle, subject: question.subject || getCourse(question.courseId)?.pathId,
+    correct, review: false, adaptive: true, sessionId: active.id, at
+  });
+  const result = store.recordAdaptivePracticeResponse(questionId, correct, at);
+  if (!result.success) { toast(result.reason || 'The answer could not be added to this session.', 'info'); return; }
+  renderAdaptivePracticeFeedback(question, correct, result);
+}
+
 function renderCurrent(route = parseRoute()) {
   const [a, b] = route.params;
   let page = '';
@@ -49,11 +128,17 @@ function renderCurrent(route = parseRoute()) {
     case 'paths': page = pathsPage(); break;
     case 'courses': page = coursesPage(); active = 'courses'; break;
     case 'course': page = coursePage(a); active = 'courses'; break;
-    case 'lesson':
+    case 'lesson': {
+      const targetCourse = getCourse(a);
+      if (targetCourse?.lessons?.some(lesson => lesson.id === b) && !store.isLessonUnlocked(a, b)) {
+        navigate(`/course/${a}`);
+        return;
+      }
       page = lessonPage(a, b);
       active = 'courses';
-      if (getCourse(a)?.lessons?.some(lesson => lesson.id === b)) store.setLastVisited(a, b);
+      if (targetCourse?.lessons?.some(lesson => lesson.id === b)) store.setLastVisited(a, b);
       break;
+    }
     case 'practice': page = practicePage(); break;
     case 'playground': page = playgroundPage(); break;
     case 'projects': page = projectsPage(store.get()); break;
@@ -62,6 +147,7 @@ function renderCurrent(route = parseRoute()) {
     case 'roadmap': page = roadmapPage(); break;
     case 'tutor': page = tutorPage(); break;
     case 'progress': page = progressPage(); break;
+    case 'plan': page = studyPlanPage(a); active = 'plan'; break;
     case 'profile': page = profilePage(); break;
     default: page = dashboardPage(); active = 'dashboard';
   }
@@ -104,7 +190,7 @@ function downloadFile(name, contents, type = 'application/json') {
 function showResetModal() {
   const modalRoot = document.getElementById('modal-root');
   if (!modalRoot) return;
-  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal-card confirm-modal" role="dialog" aria-modal="true"><div class="modal-kicker">RESET LEARNING DATA</div><h2>Clear your course progress?</h2><p class="modal-lead">This removes completed lessons, started courses, bookmarks, practice and exam history, project checklists, and tutor conversation history from this browser. Your profile preferences and skill ratings will remain.</p><div class="modal-actions"><button class="button button-ghost" data-action="close-modal">Cancel</button><button class="button button-danger" data-action="reset-progress">Reset progress</button></div></section></div>`;
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal-card confirm-modal" role="dialog" aria-modal="true"><div class="modal-kicker">RESET LEARNING DATA</div><h2>Clear your course progress?</h2><p class="modal-lead">This removes completed lessons, started courses, bookmarks, practice and exam history, project checklists, and tutor conversation history from this browser, including XP, streaks, hearts, achievements, and weekly league points. Your profile preferences and skill ratings will remain.</p><div class="modal-actions"><button class="button button-ghost" data-action="close-modal">Cancel</button><button class="button button-danger" data-action="reset-progress">Reset progress</button></div></section></div>`;
 }
 
 async function copyText(text) {
@@ -402,9 +488,13 @@ function finishExam(timedOut=false){
  store.recordExamAttempt(attempt);
  const stage=document.getElementById('exam-stage');
  if(stage){
-  const percent=Math.round(examScore/total*100);
+  const rawPercent=total>0?examScore/total*100:0;
+  const percent=Math.round(rawPercent*10)/10;
+  const checkpointCourseId = String(currentExam.scope || '').startsWith('course:') ? String(currentExam.scope).slice(7) : null;
+  const requiredScore = store.getCheckpointPassingScore(checkpointCourseId);
+  const passedCheckpoint = rawPercent >= requiredScore;
   const remedialMarkup=remediation.length?`<section class="assessment-remediation"><div class="eyebrow">PERSONALIZED REVIEW QUEUE</div><h3>Recommended next steps</h3><p class="muted-copy">These lesson links are based on missed, partial, or unanswered questions in this attempt.</p><div class="assessment-remediation-list">${remediation.slice(0,12).map(item=>`<a href="${item.href}" class="assessment-remediation-item"><span><strong>${escapeHtml(item.courseTitle)}</strong><small>${escapeHtml(item.lessonTitle)} · ${escapeHtml(item.reason)}</small></span><span>Review ↗</span></a>`).join('')}</div>${remediation.length>12?`<p class="muted-note">${remediation.length-12} additional lesson recommendations are included in your saved attempt.</p>`:''}</section>`:questions.some(question=>question.courseId)?'<section class="assessment-remediation"><h3>All assessed questions answered correctly</h3><p class="muted-copy">No lesson-specific remediation was triggered by this attempt. Continue with a more challenging path or cumulative assessment.</p></section>':'<section class="assessment-remediation"><h3>General mock exam review</h3><p class="muted-copy">This mixed-format bank is not mapped to individual lessons. Use the explanations shown after each answer and choose a course-specific assessment for lesson-linked remediation.</p></section>';
-  stage.innerHTML=`<div class="exam-result"><div class="eyebrow">${timedOut?'TIME EXPIRED · ':' '}ASSESSMENT DIAGNOSTIC</div><h2>${percent}% · ${examScore.toFixed(2)} / ${total} points</h2><p>${timedOut?'Time expired. ':'Assessment complete. '}${percent>=80?'You met the suggested 80% mastery target.':'Use the review queue below to strengthen the topics that need more practice.'}</p><div class="exam-diagnostic">${topicScores.map(item=>`<div class="exam-diagnostic-card"><span class="muted-note">${escapeHtml(item.topic)}</span><strong>${item.percent}%</strong><small>${item.points.toFixed(2)} / ${item.total} points</small><div class="progress-track"><span style="width:${item.percent}%"></span></div></div>`).join('')}</div><div class="exam-feedback-list">${questions.map((q,index)=>{const response=examResponses.find(r=>r.questionId===q.id);return `<div class="practice-list-item"><span><strong>${index+1}. ${escapeHtml(q.courseTitle||q.topic)} · ${escapeHtml(q.lessonTitle||q.type)}</strong><small>${response?Math.round(response.score*100)+'% credit':'Not answered'}</small></span><span>${response&&response.score>=0.999?'✓':response&&response.score>0?'Partial':'Review'}</span></div>`;}).join('')}</div>${remedialMarkup}<button class="button button-primary" id="exam-restart">Generate another assessment</button></div>`;
+  stage.innerHTML=`<div class="exam-result"><div class="eyebrow">${timedOut?'TIME EXPIRED · ':' '}ASSESSMENT DIAGNOSTIC</div><h2>${percent}% · ${examScore.toFixed(2)} / ${total} points</h2><p>${timedOut?'Time expired. ':'Assessment complete. '}${passedCheckpoint?`You met the ${requiredScore}% passing requirement.`:`You need ${requiredScore}% to pass this checkpoint. Use the review queue below to strengthen the topics that need more practice.`}</p><div class="exam-diagnostic">${topicScores.map(item=>`<div class="exam-diagnostic-card"><span class="muted-note">${escapeHtml(item.topic)}</span><strong>${item.percent}%</strong><small>${item.points.toFixed(2)} / ${item.total} points</small><div class="progress-track"><span style="width:${item.percent}%"></span></div></div>`).join('')}</div><div class="exam-feedback-list">${questions.map((q,index)=>{const response=examResponses.find(r=>r.questionId===q.id);return `<div class="practice-list-item"><span><strong>${index+1}. ${escapeHtml(q.courseTitle||q.topic)} · ${escapeHtml(q.lessonTitle||q.type)}</strong><small>${response?Math.round(response.score*100)+'% credit':'Not answered'}</small></span><span>${response&&response.score>=0.999?'✓':response&&response.score>0?'Partial':'Review'}</span></div>`;}).join('')}</div>${remedialMarkup}<button class="button button-primary" id="exam-restart">Generate another assessment</button></div>`;
  }
  currentExam=null;examDeadline=null;
 }
@@ -428,6 +518,12 @@ document.addEventListener('click', async (event) => {
   if (action === 'practice-select') { renderPracticeQuestion(actionButton.dataset.id); return; }
   if (action === 'practice-submit') { submitPractice(actionButton.dataset.id); return; }
   if (action === 'practice-hint') { practiceHint(actionButton.dataset.id); return; }
+  if (action === 'practice-review') { if (!nextReviewPractice()) toast('Your mistake review queue is clear.', 'info'); return; }
+  if (action === 'start-adaptive-practice') { startAdaptivePractice(); return; }
+  if (action === 'resume-adaptive-practice') { renderCurrentAdaptiveQuestion(); return; }
+  if (action === 'adaptive-practice-submit') { submitAdaptivePractice(actionButton.dataset.id); return; }
+  if (action === 'adaptive-practice-next') { renderCurrentAdaptiveQuestion(); return; }
+  if (action === 'toggle-hearts') { const enabled = !store.get().gamification.heartsEnabled; store.setHeartsEnabled(enabled); renderCurrent(); toast(enabled ? 'Hearts enabled for graded practice.' : 'Practice without lives enabled.'); return; }
   if (action === 'toggle-menu') {
     document.getElementById('sidebar')?.classList.toggle('open');
     return;
@@ -450,11 +546,47 @@ document.addEventListener('click', async (event) => {
     const lessonId = actionButton.dataset.lesson;
     const course = getCourse(courseId);
     const index = course?.lessons.findIndex(lesson => lesson.id === lessonId) ?? -1;
-    store.completeLesson(courseId, lessonId);
+    const result = store.completeLesson(courseId, lessonId, { level: course?.level, minutes: course?.lessons[index]?.minutes });
+    if (result.blocked) { toast('Complete the previous lesson before unlocking this one.', 'info'); navigate(`/course/${courseId}`); return; }
     toast('Lesson marked complete. Progress saved.');
     const next = course?.lessons[index + 1];
     if (next) navigate(`/lesson/${courseId}/${next.id}`);
     else navigate(`/course/${courseId}`);
+    return;
+  }
+  if (action === 'start-review') {
+    const { course, lesson } = actionButton.dataset;
+    if (!store.startReview(course, lesson)) { toast('This lesson is not available for review yet.', 'info'); return; }
+    navigate(`/lesson/${course}/${lesson}`);
+    return;
+  }
+  if (action === 'edit-study-plan') {
+    const settings = document.getElementById('study-plan-settings');
+    if (settings) { settings.open = true; settings.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    return;
+  }
+  if (action === 'refresh-study-plan') {
+    const current = store.get().studyPlan;
+    if (!current) { toast('Create a study plan first.', 'info'); return; }
+    const refreshed = generateStudyPlan(store.get(), {
+      courseId: current.courseId, targetDate: current.targetDate,
+      weeklyHours: current.weeklyHours, sessionMinutes: current.sessionMinutes,
+      studyDays: current.studyDays
+    });
+    if (!refreshed.valid) { toast(refreshed.errors[0] || 'Update your plan settings before refreshing.', 'info'); return; }
+    store.saveStudyPlan(refreshed.plan); renderCurrent();
+    toast(`Plan refreshed with ${refreshed.plan.tasks.length} current sessions.`); return;
+  }
+  if (action === 'pause-study-plan' || action === 'resume-study-plan') {
+    const nextStatus = action === 'pause-study-plan' ? 'paused' : 'active';
+    store.setStudyPlanStatus(nextStatus); renderCurrent();
+    toast(nextStatus === 'paused' ? 'Study plan paused.' : 'Study plan resumed.'); return;
+  }
+  if (action === 'complete-review') {
+    const result = store.completeReview(actionButton.dataset.course, actionButton.dataset.lesson);
+    if (!result.success) { toast(result.reason || 'Complete a linked assessment before finishing the review.', 'info'); return; }
+    toast(result.passed ? `Review passed (${result.performance}%). Next review in ${result.interval} day${result.interval === 1 ? '' : 's'}.` : `Review score ${result.performance}%. Another review is scheduled tomorrow.`, result.passed ? 'success' : 'info');
+    renderCurrent();
     return;
   }
   if (action === 'bookmark-course') {
@@ -464,6 +596,20 @@ document.addEventListener('click', async (event) => {
     return;
   }
   if (action === 'lesson-check') { checkLessonKnowledge(actionButton.dataset.course, actionButton.dataset.lesson, Number(actionButton.dataset.checkIndex || 0)); return; }
+  if (action === 'submit-interactive-exercise') {
+    const { course: courseId, lesson: lessonId, exercise: exerciseId } = actionButton.dataset;
+    const exercise = (interactiveExercises[lessonId] || []).find(item => item.id === exerciseId);
+    const card = actionButton.closest('[data-exercise-card]');
+    const feedback = document.getElementById(`exercise-feedback-${exerciseId}`);
+    if (!exercise || !card || !feedback) return;
+    const result = validateInteractiveExercise(exercise, card);
+    if (!result.valid) { feedback.className = 'assessment-feedback is-wrong'; feedback.textContent = result.message; return; }
+    store.recordInteractiveExerciseAttempt({ courseId, lessonId, exerciseId, correct: result.correct, at: new Date().toISOString() });
+    feedback.className = `assessment-feedback ${result.correct ? 'is-correct' : 'is-wrong'}`;
+    feedback.innerHTML = `<strong>${result.correct ? 'Correct.' : 'Not quite.'}</strong> ${escapeHtml(result.explanation || '')} ${escapeHtml(result.detail || '')}${result.correct ? '<p>+6 XP · Your progress is saved.</p>' : ''}`;
+    if (result.correct) actionButton.disabled = true;
+    return;
+  }
   if (action === 'lesson-code-hint') { showLessonCodeHint(actionButton.dataset.course, actionButton.dataset.lesson); return; }
   if (action === 'lesson-code-reset') { resetLessonCode(actionButton.dataset.course, actionButton.dataset.lesson); return; }
   if (action === 'lesson-code-solution') { showLessonCodeSolution(actionButton.dataset.course, actionButton.dataset.lesson); return; }
@@ -497,6 +643,20 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('change', event => {
+  if (event.target.id === 'checkpoint-pass-score') {
+    const courseId = event.target.dataset.course;
+    const value = Number(event.target.value);
+    if (!store.setCheckpointPassingScore(courseId, value)) {
+      event.target.value = store.getCheckpointPassingScore(courseId);
+      toast('Enter a whole-number passing score from 50 to 100.', 'info');
+      return;
+    }
+    renderCurrent();
+    toast(`Checkpoint passing score set to ${value}%.`);
+    return;
+  }
+  if (event.target.id === 'qc-path-select') { store.updateProfile({ learningPath: event.target.value }); renderCurrent(); return; }
+  if (event.target.id === 'qc-daily-goal') { store.setDailyGoal(event.target.value); renderCurrent(); toast(`Daily goal updated to ${event.target.value} XP.`); return; }
   if(event.target.matches('[data-project-step]')) store.setProjectStep(event.target.dataset.project,Number(event.target.dataset.projectStep),event.target.checked);
   if(event.target.id==='research-dataset'){const target=document.getElementById('dataset-explorer');if(target)target.innerHTML=datasetExplorerMarkup(event.target.value);}
   if(event.target.id==='research-asset'){const dataset=getDataset('market-prices');const rows=dataset.csv.trim().split(/\r?\n/).slice(1).map(line=>line.split(','));const prices=rows.map(row=>Number(row[dataset.columns.indexOf(event.target.value)]));const target=document.getElementById('return-risk-results');if(target)target.innerHTML=returnRiskMarkup(prices,event.target.value);const exportButton=document.querySelector('[data-action="research-export"]');if(exportButton)exportButton.dataset.asset=event.target.value;}
@@ -523,6 +683,15 @@ document.addEventListener('input', (event) => {
 });
 
 document.addEventListener('submit', (event) => {
+  if (event.target.id === 'study-plan-form') {
+    event.preventDefault();
+    const result = studyPlanFormToPlan(event.target, store.get());
+    if (!result.valid) { toast(result.errors[0] || 'Check your study plan settings.', 'info'); return; }
+    store.saveStudyPlan(result.plan);
+    renderCurrent();
+    toast(`Study plan created with ${result.plan.tasks.length} scheduled sessions.`);
+    return;
+  }
   if (event.target.id === 'tutor-form') { submitTutor(event); return; }
   if (event.target.id === 'skills-form') {
     event.preventDefault();

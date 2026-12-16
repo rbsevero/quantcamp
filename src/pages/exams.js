@@ -1,6 +1,7 @@
 import { renderPageHeader } from '../components/layout.js';
 import { esc } from '../core/utils.js';
 import { courseCatalog, learningPaths, getCourse } from '../data/curriculum.js';
+import { buildExamReadiness } from '../core/adaptive-practice.js';
 
 export const bank = [
   { id:'mc-prob-01', type:'mcq', topic:'Probability', q:'A fair coin is tossed twice. What is the probability of exactly one head?', opts:['1/4','1/2','3/4','1'], a:1, why:'The equally likely outcomes are HH, HT, TH, TT. Two of four outcomes contain exactly one head, so the probability is 2/4 = 1/2.' },
@@ -128,12 +129,18 @@ export function buildRemediation(questions, responses) {
 export function examsPage(state, selectedCourseId = null) {
   const topics = [...new Set(bank.map(q => q.topic))].sort();
   const selectedScope = selectedCourseId && getCourse(selectedCourseId) ? `course:${selectedCourseId}` : 'all';
+  const readiness = buildExamReadiness(state, assessmentPoolForScope('all', false));
+  const readinessValue = readiness.readinessScore === null ? '—' : `${readiness.readinessScore}%`;
+  const readinessTopics = readiness.weakTopics.length
+    ? readiness.weakTopics.map(item => `<div class="exam-readiness-topic"><span><strong>${esc(item.title)}</strong><small>${esc(item.courseTitle)}</small></span><b>${item.percent}%</b></div>`).join('')
+    : '<p class="muted-note">No persistent weak topics are evident in the mapped exam history.</p>';
   const attempts = (state.examAttempts || []).slice().reverse().slice(0, 8);
   const attemptMarkup = attempts.length ? attempts.map(attempt => {
     const percent = attempt.total ? Math.round((attempt.score / attempt.total) * 100) : 0;
     return `<div class="practice-list-item"><span><strong>${percent}% · ${esc(attempt.scopeLabel || attempt.mode || 'Practice')} </strong><small>${new Date(attempt.date).toLocaleString()} · ${Number(attempt.score).toFixed(2)}/${attempt.total} points</small></span><span>${attempt.timedOut ? 'Time expired' : 'Completed'}</span></div>`;
   }).join('') : '<p class="muted-note">No exam attempts yet.</p>';
   return `${renderPageHeader('ASSESSMENT CENTER','Examinations & mastery','Measure course understanding with lesson-linked questions, executable Python challenges, path assessments, and cumulative reviews.')}
+    <section class="exam-readiness-panel panel"><div class="exam-readiness-main"><div class="eyebrow">STAGE J · EXAM READINESS</div><div class="exam-readiness-score"><strong>${readinessValue}</strong><span class="status-pill ${readiness.status === 'Exam ready' ? 'is-ready' : ''}">${esc(readiness.status)}</span></div><p>${esc(readiness.recommendation)}</p><div class="exam-readiness-metrics"><span><strong>${readiness.attempts}</strong> recent mapped assessments</span><span><strong>${readiness.averageScore === null ? '—' : `${readiness.averageScore}%`}</strong> recent average</span><span><strong>${readiness.coverageScore}%</strong> lesson coverage</span></div><small class="muted-note">Readiness is a learning indicator, not a certification. It combines 75% of the recent mapped assessment average with 25% diagnostic breadth across up to five lesson topics.</small></div><div class="exam-readiness-topics"><div class="eyebrow">TOPICS TO REINFORCE</div>${readinessTopics}</div></section>
     <section class="panel" style="padding:18px"><div class="panel-heading"><div><h2>Build an assessment</h2><p>Use course-specific knowledge checks and Python challenges drawn from the active curriculum. Curriculum question mix applies to course and path assessments; the general mock retains its mixed formats.</p></div><span class="status-pill">Diagnostic + remediation</span></div>
       <div class="form-grid-two"><label class="field-label">Assessment scope<select id="exam-scope">${makeScopeOptions(selectedScope)}</select></label>
       <label class="field-label">Question mix<select id="exam-mix"><option value="mixed" selected>Knowledge checks + Python coding</option><option value="knowledge">Knowledge checks only</option></select></label>

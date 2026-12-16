@@ -133,7 +133,8 @@ All 93 curriculum-completion reference solutions were executed against their mat
 - `server.mjs`: Node HTTP server, static files, AI Tutor status and proxy
 - `src/app.js`: hash router, delegated interactions, Pyodide execution, mock exam orchestration
 - `src/core/store.js`: browser persistence
-- `src/core/adaptive.js`: deterministic recommendation and readiness-scoring logic
+- `src/core/adaptive.js`: deterministic career-roadmap recommendation and readiness-scoring logic
+- `src/core/adaptive-practice.js`: lesson-aware question selection and exam-readiness scoring
 - `src/core/research-analytics.js`: pure return, risk, quantile, and data-quality calculations
 - `src/data/curriculum.js`: seven learning paths and 90 course catalog entries
 - `src/data/courses/`: structured lesson modules, course-specific exercises, the registry, and additive Phase 16 deep-dive lessons (Stages 1A–1J)
@@ -288,3 +289,68 @@ Validation: static course validator and Node smoke tests (`npm run validate:cour
 Browser test setup: write `/tmp/meta.json` with, per target course, `{title, first, newId, newTitle, headings, answers, starter, n}` (answers = answer indexes of all three questions) plus `seed: {bs: <first black-scholes lesson id>}`, then run `python3 scripts/browser-test-stage-d.py`. Each Stage D lesson has three four-option knowledge-check questions: the existing `knowledgeCheck` plus an optional `additionalChecks` array (2 per lesson, 8 added). The lesson reader renders every question, the answer handler records `checkIndex` for questions 2 and 3, and the Assessment Center adds them to the question pool (ids `kc:<course>:<lesson>:2` and `:3`). Lessons without `additionalChecks` are unchanged.
 
 Bug fix in v3.2.0: 65 deep-dive lessons (all four new Stage D lessons and 61 earlier Phase 16/17 lessons) stored the knowledge-check text as `question`, while the lesson reader and Assessment Center read `prompt`, so the question text did not render. Both now read `prompt ?? question`, Stage D data uses `prompt`, and a smoke test renders every lesson's question.
+
+
+## Stage E — Duolingo-inspired learning home
+
+Stage E redesigns the dashboard as a learning-first home while retaining the existing course catalog, lesson renderer, adaptive roadmap, practice, coding, project, and exam routes.
+
+### What's included
+- A new responsive Learn Home with a clear continue-learning action and local learning activity summary.
+- A selectable pathway map that organizes the existing course catalog into unit cards and individual lesson nodes.
+- Distinct visual states for completed, current, available, and planned/locked curriculum content. Planned courses remain visible and are not falsely marked complete.
+- A custom QuantCamp mathematical owl mascot illustration made from CSS (no third-party artwork or dependency).
+- A weekly activity strip based on the learner's recorded activity dates.
+- Selected learning pathway preference persisted with the existing local profile.
+- Activity dates now use the browser's local calendar date rather than UTC when a lesson is completed.
+
+### Notes
+- This is a front-end learning-home redesign. XP, streak rewards, hearts, achievements, and multiplayer leagues are intentionally not represented as active features in Stage E; those belong to Stage F.
+- The existing curriculum registry and instructional lesson data are unchanged.
+- User progress remains device-local through the existing browser storage mechanism.
+
+## Stage F — gamification engine
+
+Stage F extends the existing browser progress store (localStorage key remains `quantcamp.phase1.v1`) with an additive `gamification` record. Existing course, lesson, project, practice, and exam histories are retained and older saved records receive default gamification values during load.
+
+### What's included
+- Deduplicated XP ledger and daily XP totals. First-time lesson completion, correct practice answers, lesson knowledge checks, successful coding challenges, passed assessments, achievement unlocks, and streak milestones award XP. Claim identifiers prevent repeated completion or resubmission of the same exercise from farming rewards.
+- Local-calendar streak calculation, current and best streak counters, and one-time 3-, 7-, 14-, and 30-day milestone bonuses.
+- Selectable daily goals of 10, 20, 30, or 50 XP, with a dashboard progress meter.
+- Optional practice hearts. Incorrect graded practice answers consume a heart while enabled; instructional content remains available. A correctly answered mistake-review item restores a heart. Hearts can be disabled for unrestricted practice.
+- Condition-based achievement catalog covering first lesson, mathematics, calculus, probability, statistics, Python, stochastic processes, derivatives pricing, quantitative risk, and 7-/30-day streaks.
+- Weekly XP league preview with Bronze through Diamond tiers and a ranked local demonstration table. The sample competitors are explicitly illustrative; there is no authentication, multiplayer service, or cloud synchronization.
+- XP, streak, and heart indicators in the global top navigation; practice review and heart controls in the Practice Lab.
+
+### Persistence and limitations
+All gamification information remains on the current device in local storage and is included in the existing JSON export/reset behavior. Weekly XP is calculated from the saved XP ledger for the browser's current Monday-to-Sunday local week. The league is a local comparison demo, not a real shared ranking. Hearts do not restrict lessons, course reading, or completed-lesson review.
+
+### Validation
+Stage F regression tests cover one-time lesson XP, practice/coding/check/exam XP deduplication, heart spending and review recovery, daily-goal validation, local-calendar streaks, badge unlocking, legacy-state migration, and dashboard disclosures. Validation for this build: `npm test` passes 52/52; `npm run validate:courses` passes for 90 courses and 387 lessons; `npm run test:python-stage-d` passes all four Stage D reference solutions and confirms their starter code fails its checks; JavaScript syntax checks pass. A generated Chromium render was checked at 420px and 1365px widths with no horizontal overflow. A live browser interaction run could not be completed in this environment because Chromium blocked local-server navigation with `ERR_BLOCKED_BY_ADMINISTRATOR`; interactions are covered by store-level regression tests, but a full live browser test remains outstanding.
+
+## Stage G – Interactive Lesson Engine
+
+Stage G adds reusable numerical, formula-completion, true/false, matching, ordering, and rule-based short-answer exercises to selected lessons, while retaining the existing multiple-choice checks and Pyodide coding challenges. Exercise attempts are stored with the existing local progress data and successful exercise XP is deduplicated. See `docs/stage-g-development-log.md` for scope and limitations.
+
+## Stage H — Learning Progression & Adaptive Mastery
+
+Stage H adds per-course sequential lesson unlocking, course checkpoints (80% default, configurable from 50–100%), evidence-based four-level lesson mastery, a persistent spaced-repetition queue, weak-area detection, and prioritized adaptive recommendations. The dashboard now brings mastery, reviews, skill gaps, the recommended next step, and active-course progression together while retaining the existing mascot and gamification experience.
+
+The implementation reuses the current lesson, practice, coding, exam, adaptive-plan, and localStorage infrastructure. Existing Stage G records remain under `quantcamp.phase1.v1`; missing Stage H fields are supplied during load without resetting saved XP, streaks, achievements, hearts, bookmarks, lesson completions, or assessment history. See [`docs/stage-h-learning-progression.md`](docs/stage-h-learning-progression.md) for the detailed scoring formula, review intervals, recommendation order, migration behavior, and limitations.
+
+
+## Stage I — Personal Study Planner
+
+Stage I adds a local-first course study plan with a target date, weekly hours, session duration, preferred study weekdays, and a generated calendar. Due and overdue reviews are scheduled before new lessons. Lesson and review tasks are marked complete only when backed by existing saved learning evidence; progression locks remain enforced. See [`docs/stage-i-personal-study-planner.md`](docs/stage-i-personal-study-planner.md) for the scheduling method, persistence, migration behavior, and limitations.
+
+## Stage J — Intelligent Practice & Assessment
+
+Stage J adds adaptive practice sessions using 374 published curriculum MCQs and eight lesson-mapped starter questions, with unlock-aware topic selection, due-review and weak-area prioritization, session resume, and mastery-based challenge preferences. It also adds an exam-readiness indicator based on the five latest dated lesson-mapped assessments (75% recent score and 25% topic coverage); general mock attempts without lesson diagnostics are excluded. Existing free practice, exams, XP, hearts, lesson progression, and the Stage I planner remain integrated. See [`docs/stage-j-intelligent-practice.md`](docs/stage-j-intelligent-practice.md) for the formulas, testable rules, and limitations.
+
+Stage H tests are in `tests/stage-h.test.js` and run with `npm test`. Course data validation remains `npm run validate:courses`.
+
+## Stage I — Personal Study Planner
+
+Stage I adds a persistent Study Planner that converts a learner's course goal, target date, weekly hours, session length, and preferred weekdays into a dated calendar. Saved due/overdue spaced-repetition reviews take priority over new course lessons; remaining lesson sessions follow the existing course order and continue to respect sequential unlocking. Lesson and review tasks are counted as complete only when the corresponding real learner progress is recorded. The dashboard includes a compact plan summary, and the full planner supports weekly calendar navigation, pause/resume, settings changes, refresh from saved progress, and bounded plan history. Stage I adds `studyPlan` and `studyPlanHistory` to `quantcamp.phase1.v1` without changing the storage key or resetting Stage G/H data. See [`docs/stage-i-personal-study-planner.md`](docs/stage-i-personal-study-planner.md) for scheduling rules, local-date handling, migration, and limitations.
+
+Stage I planner tests are in `tests/stage-i.test.js` and run with `npm test`.
