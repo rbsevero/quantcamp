@@ -6,6 +6,14 @@ import { interactiveExercises } from '../data/interactive-exercises.js';
 import { renderInteractiveExercise } from '../core/lesson-engine.js';
 import { courseProgression, getCheckpointStatus, getLessonMastery } from '../core/learning-progression.js';
 
+function lessonFormulaMarkup(formula) {
+  const tex = String(formula || '')
+    .replace(/%/g, '\\%').replace(/&/g, '\\&').replace(/#/g, '\\#').replace(/\$/g, '\\$')
+    .replace(/\^\(([^()]*)\)/g, '^{($1)}')
+    .split('\n').join(' \\qquad ');
+  return `\\[${esc(tex)}\\]`;
+}
+
 function renderLessonAssessments(course, lesson) {
   const check = lesson.knowledgeCheck;
   const exercise = lesson.codingExercise;
@@ -83,7 +91,7 @@ export function lessonPage(courseId, lessonId) {
   const progress = doneCount / course.lessons.length * 100;
   const previous = course.lessons[lessonIndex - 1];
   const next = course.lessons[lessonIndex + 1];
-  const content = lesson.sections.map((section, index) => `<section class="lesson-section"><div class="lesson-section-heading"><span class="section-number">${String(index + 1).padStart(2,'0')}</span><h2>${esc(section.heading)}</h2></div>${(section.body || []).map(p => `<p>${esc(p)}</p>`).join('')}${section.formula ? `<div class="formula-box"><span>KEY RELATIONSHIP</span><div>${esc(section.formula).replaceAll('\n','<br>')}</div></div>` : ''}${section.code ? `<div class="lesson-code"><div class="code-window-top"><span class="code-dots"><i></i><i></i><i></i></span><span>PYTHON EXAMPLE</span><button data-action="copy-code" data-code="${esc(section.code)}">Copy code</button></div><pre><code>${esc(section.code)}</code></pre></div>` : ''}${section.note ? `<div class="lesson-note"><span>NOTE</span><p>${esc(section.note)}</p></div>` : ''}</section>`).join('');
+  const content = lesson.sections.map((section, index) => `<section class="lesson-section"><div class="lesson-section-heading"><span class="section-number">${String(index + 1).padStart(2,'0')}</span><h2>${esc(section.heading)}</h2></div>${(section.body || []).map(p => `<p>${esc(p)}</p>`).join('')}${section.formula ? `<div class="formula-box"><span>KEY RELATIONSHIP</span><div class="lesson-formula-math" data-math-render>${lessonFormulaMarkup(section.formula)}</div></div>` : ''}${section.code ? `<div class="lesson-code"><div class="code-window-top"><span class="code-dots"><i></i><i></i><i></i></span><span>PYTHON EXAMPLE</span><button data-action="copy-code" data-code="${esc(section.code)}">Copy code</button></div><pre><code>${esc(section.code)}</code></pre></div>` : ''}${section.note ? `<div class="lesson-note"><span>NOTE</span><p>${esc(section.note)}</p></div>` : ''}</section>`).join('');
   const objectivesMarkup = lesson.objectives?.length ? `<section class="lesson-detail-card lesson-objectives"><div class="eyebrow">LEARNING OBJECTIVES</div><ul>${lesson.objectives.map(item => `<li>${esc(item)}</li>`).join('')}</ul></section>` : '';
   const keyTermsMarkup = lesson.keyTerms?.length ? `<section class="lesson-detail-card lesson-key-terms"><div class="eyebrow">KEY TERMS</div><div class="key-term-list">${lesson.keyTerms.map(item => `<span>${esc(item)}</span>`).join('')}</div></section>` : '';
   const lessonNav = course.lessons.map((item, index) => {

@@ -1,5 +1,7 @@
 import { getCourse } from '../data/curriculum.js';
 import { addLocalDays, collectLessonEvidence, getReviewInterval, isLessonUnlocked, localDateKey as progressionDateKey, masteryFromEvidence, LEARNING_CONFIG } from './learning-progression.js';
+import { attachAnalysisToProject, updateProjectDatasetSnapshot, updateResearchProjectRecord, validateResearchProject } from './research-projects.js';
+import { addReferenceToProject, removeReferenceFromProject, updateCitationStyle, updateDocumentTemplate, migrateProjectPublicationFields } from './publication-center.js';
 
 const STORAGE_KEY = 'quantcamp.phase1.v1';
 
@@ -82,6 +84,13 @@ const defaultState = {
   studyPlan: null,
   studyPlanHistory: [],
   tutorMessages: [],
+  mathWorkspaceHistory: [],
+  financeLabHistory: [],
+  researchStudioDataset: null,
+  researchStudioSourceId: 'market-prices',
+  researchStudioHistory: [],
+  researchProjects: [],
+  tutorContextSelection: { courseId: null, lessonId: null },
   gamification: {
     totalXP: 0,
     dailyXP: {},
@@ -109,6 +118,17 @@ function isValidSavedStudyPlan(plan) {
     && typeof task.courseId === 'string' && Boolean(getCourse(task.courseId))
     && typeof task.lessonId === 'string'
     && /^\d{4}-\d{2}-\d{2}$/.test(String(task.date || '')));
+}
+
+function isValidResearchStudioDataset(dataset) {
+  if (!dataset || typeof dataset !== 'object' || Array.isArray(dataset)) return false;
+  if (!Array.isArray(dataset.columns) || dataset.columns.length < 1 || dataset.columns.length > 30) return false;
+  if (!Array.isArray(dataset.rows) || dataset.rows.length < 1 || dataset.rows.length > 5000) return false;
+  if (!dataset.columns.every(column => typeof column === 'string' && column.length <= 80)) return false;
+  if (!dataset.rows.every(row => Array.isArray(row) && row.length === dataset.columns.length && row.every(value => typeof value === 'string' && value.length <= 2000))) return false;
+  if (dataset.originalRows !== undefined && (!Array.isArray(dataset.originalRows) || dataset.originalRows.length > 5000 || !dataset.originalRows.every(row => Array.isArray(row) && row.length === dataset.columns.length && row.every(value => typeof value === 'string' && value.length <= 2000)))) return false;
+  try { if (JSON.stringify(dataset).length > 900_000) return false; } catch { return false; }
+  return true;
 }
 
 function loadState() {
@@ -148,6 +168,13 @@ function loadState() {
       coursePassingScores: saved.checkpointConfig?.coursePassingScores && typeof saved.checkpointConfig.coursePassingScores === 'object' ? Object.fromEntries(Object.entries(saved.checkpointConfig.coursePassingScores).filter(([, value]) => Number.isFinite(Number(value)) && Number(value) >= 50 && Number(value) <= 100).map(([key, value]) => [key, Math.round(Number(value))])) : {}
     },
     tutorMessages: Array.isArray(saved.tutorMessages) ? saved.tutorMessages.slice(-20) : [],
+    mathWorkspaceHistory: Array.isArray(saved.mathWorkspaceHistory) ? saved.mathWorkspaceHistory.filter(item => item && typeof item === 'object' && typeof item.kind === 'string' && typeof item.result === 'string').slice(-40) : [],
+    financeLabHistory: Array.isArray(saved.financeLabHistory) ? saved.financeLabHistory.filter(item => item && typeof item === 'object' && typeof item.kind === 'string' && typeof item.result === 'string').slice(-40) : [],
+    researchStudioDataset: isValidResearchStudioDataset(saved.researchStudioDataset) ? saved.researchStudioDataset : null,
+    researchStudioSourceId: typeof saved.researchStudioSourceId === 'string' ? saved.researchStudioSourceId : 'market-prices',
+    researchStudioHistory: Array.isArray(saved.researchStudioHistory) ? saved.researchStudioHistory.filter(item => item && typeof item === 'object' && typeof item.method === 'string' && typeof item.summary === 'string').slice(-25).map((item, index) => ({ ...item, id: typeof item.id === 'string' ? item.id : `legacy-run-${index}-${String(item.at || '').replace(/[^0-9]/g, '').slice(0, 14)}`, datasetFingerprint: typeof item.datasetFingerprint === 'string' ? item.datasetFingerprint : null })) : [],
+    researchProjects: Array.isArray(saved.researchProjects) ? saved.researchProjects.filter(validateResearchProject).slice(0, 6).map(migrateProjectPublicationFields) : [],
+    tutorContextSelection: saved.tutorContextSelection && typeof saved.tutorContextSelection.courseId === 'string' && typeof saved.tutorContextSelection.lessonId === 'string' ? { courseId: saved.tutorContextSelection.courseId, lessonId: saved.tutorContextSelection.lessonId } : { courseId: null, lessonId: null },
     gamification: {
       ...structuredClone(defaultState.gamification),
       ...savedGamification,
@@ -608,7 +635,163 @@ export const store = {
     persist();
   },
   saveTutorMessages(messages) { state.tutorMessages = Array.isArray(messages) ? messages.slice(-20) : []; persist(); },
+  setTutorContextSelection(selection = {}) {
+    state.tutorContextSelection = {
+      courseId: typeof selection.courseId === 'string' ? selection.courseId : null,
+      lessonId: typeof selection.lessonId === 'string' ? selection.lessonId : null
+    };
+    persist();
+    return structuredClone(state.tutorContextSelection);
+  },
   clearTutorMessages() { state.tutorMessages = []; persist(); },
+  recordMathWorkspaceCalculation(entry = {}) {
+    const kind = String(entry.kind || 'calculation').slice(0, 40);
+    const label = String(entry.label || kind).slice(0, 80);
+    const expression = String(entry.expression || entry.summary || '').slice(0, 240);
+    const result = String(entry.result || '').slice(0, 160);
+    if (!result) return false;
+    state.mathWorkspaceHistory.push({ kind, label, expression, result, at: new Date().toISOString() });
+    if (state.mathWorkspaceHistory.length > 40) state.mathWorkspaceHistory.splice(0, state.mathWorkspaceHistory.length - 40);
+    persist();
+    return true;
+  },
+  clearMathWorkspaceHistory() { state.mathWorkspaceHistory = []; persist(); },
+  recordFinanceLabRun(entry = {}) {
+    const kind = String(entry.kind || 'simulation').slice(0, 40);
+    const label = String(entry.label || kind).slice(0, 80);
+    const summary = String(entry.summary || '').slice(0, 220);
+    const result = String(entry.result || '').slice(0, 100);
+    if (!result) return false;
+    state.financeLabHistory.push({ kind, label, summary, result, at: new Date().toISOString() });
+    if (state.financeLabHistory.length > 40) state.financeLabHistory.splice(0, state.financeLabHistory.length - 40);
+    persist();
+    return true;
+  },
+  clearFinanceLabHistory() { state.financeLabHistory = []; persist(); },
+  setResearchStudioDataset(dataset, sourceId = null) {
+    if (dataset === null) {
+      state.researchStudioDataset = null;
+      state.researchStudioSourceId = typeof sourceId === 'string' ? sourceId : 'market-prices';
+      persist();
+      return true;
+    }
+    if (!isValidResearchStudioDataset(dataset) || JSON.stringify(dataset).length > 900_000) return false;
+    state.researchStudioDataset = structuredClone(dataset);
+    state.researchStudioSourceId = null;
+    persist();
+    return true;
+  },
+  restoreResearchStudioDataset() {
+    const dataset = state.researchStudioDataset;
+    if (!dataset || !Array.isArray(dataset.originalRows)) return false;
+    dataset.rows = dataset.originalRows.map(row => [...row]);
+    dataset.cleaningLog = [];
+    delete dataset.lastCleaning;
+    persist();
+    return true;
+  },
+  saveResearchStudioRun(entry = {}) {
+    const method = String(entry.method || 'Analysis').slice(0, 80);
+    const summary = String(entry.summary || '').slice(0, 180);
+    if (!summary) return false;
+    state.researchStudioHistory.push({ id: String(entry.id || `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`).slice(0, 100), datasetId: String(entry.datasetId || '').slice(0, 100), datasetName: String(entry.datasetName || '').slice(0, 100), datasetFingerprint: typeof entry.datasetFingerprint === 'string' ? entry.datasetFingerprint : null, method, summary, result: entry.result && typeof entry.result === 'object' ? structuredClone(entry.result) : null, at: entry.at || new Date().toISOString() });
+    if (state.researchStudioHistory.length > 25) state.researchStudioHistory.splice(0, state.researchStudioHistory.length - 25);
+    persist();
+    return true;
+  },
+  clearResearchStudioHistory() { state.researchStudioHistory = []; persist(); },
+  createResearchProject(project) {
+    if (!validateResearchProject(project)) return { success: false, reason: 'The project record is invalid or exceeds the local save limit.' };
+    if (state.researchProjects.length >= 5) return { success: false, reason: 'You can save up to five research projects. Delete an old project before creating another.' };
+    if (state.researchProjects.some(item => item.id === project.id)) return { success: false, reason: 'A project with this identifier already exists.' };
+    state.researchProjects.unshift(structuredClone(project));
+    persist();
+    return { success: true, projectId: project.id };
+  },
+  updateResearchProject(id, patch = {}) {
+    const index = state.researchProjects.findIndex(item => item.id === id);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = updateResearchProjectRecord(state.researchProjects[index], patch);
+      if (!validateResearchProject(updated)) return { success: false, reason: 'The updated project failed validation or exceeds the local save limit.' };
+      state.researchProjects[index] = updated;
+      persist();
+      return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'The project could not be updated.' }; }
+  },
+  refreshResearchProjectDataset(id, dataset) {
+    const index = state.researchProjects.findIndex(item => item.id === id);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = updateProjectDatasetSnapshot(state.researchProjects[index], dataset);
+      if (!validateResearchProject(updated)) return { success: false, reason: 'The updated dataset snapshot exceeds the local save limit.' };
+      state.researchProjects[index] = updated;
+      persist();
+      return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'The dataset snapshot could not be refreshed.' }; }
+  },
+  attachResearchProjectAnalysis(projectId, analysis) {
+    const index = state.researchProjects.findIndex(item => item.id === projectId);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = attachAnalysisToProject(state.researchProjects[index], analysis);
+      if (!validateResearchProject(updated)) return { success: false, reason: 'Attaching this result would exceed the local project save limit.' };
+      state.researchProjects[index] = updated;
+      persist();
+      return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'The analysis could not be attached.' }; }
+  },
+  addResearchProjectReference(projectId, reference) {
+    const index = state.researchProjects.findIndex(item => item.id === projectId);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = addReferenceToProject(migrateProjectPublicationFields(state.researchProjects[index]), reference);
+      if (!validateResearchProject(updated)) return { success: false, reason: 'Adding this reference would exceed the local project save limit.' };
+      state.researchProjects[index] = updated; persist(); return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'The reference could not be added.' }; }
+  },
+  removeResearchProjectReference(projectId, referenceId) {
+    const index = state.researchProjects.findIndex(item => item.id === projectId);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = removeReferenceFromProject(migrateProjectPublicationFields(state.researchProjects[index]), referenceId);
+      state.researchProjects[index] = updated; persist(); return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'The reference could not be removed.' }; }
+  },
+  setResearchProjectCitationStyle(projectId, style) {
+    const index = state.researchProjects.findIndex(item => item.id === projectId);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = updateCitationStyle(migrateProjectPublicationFields(state.researchProjects[index]), style);
+      state.researchProjects[index] = updated; persist(); return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'Citation style could not be updated.' }; }
+  },
+  setResearchProjectDocumentTemplate(projectId, template) {
+    const index = state.researchProjects.findIndex(item => item.id === projectId);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = updateDocumentTemplate(migrateProjectPublicationFields(state.researchProjects[index]), template);
+      state.researchProjects[index] = updated; persist(); return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'Document template could not be updated.' }; }
+  },
+  markResearchReferenceChecked(projectId, referenceId, checked = true) {
+    const index = state.researchProjects.findIndex(item => item.id === projectId);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    const project = migrateProjectPublicationFields(state.researchProjects[index]);
+    const references = project.references.map(reference => reference.id === referenceId
+      ? { ...reference, sourceChecked: Boolean(checked), checkedAt: checked ? new Date().toISOString() : null } : reference);
+    if (references.every((reference, i) => reference === project.references[i])) return { success: false, reason: 'Reference not found.' };
+    const updated = { ...project, references, updatedAt: new Date().toISOString() };
+    if (!validateResearchProject(updated)) return { success: false, reason: 'The project could not be saved.' };
+    state.researchProjects[index] = updated; persist(); return { success: true };
+  },
+  deleteResearchProject(id) {
+    const before = state.researchProjects.length;
+    state.researchProjects = state.researchProjects.filter(item => item.id !== id);
+    if (state.researchProjects.length === before) return false;
+    persist();
+    return true;
+  },
   toggleBookmark(courseId) {
     state.bookmarks = state.bookmarks.includes(courseId)
       ? state.bookmarks.filter(id => id !== courseId)
@@ -637,6 +820,11 @@ export const store = {
     state.studyPlan = null;
     state.studyPlanHistory = [];
     state.tutorMessages = [];
+    state.mathWorkspaceHistory = [];
+    state.financeLabHistory = [];
+    state.researchStudioDataset = null;
+    state.researchStudioHistory = [];
+    state.researchStudioSourceId = 'market-prices';
     state.gamification = structuredClone(defaultState.gamification);
     persist();
   },

@@ -21,10 +21,24 @@ import { gradeNumericAnswer, gradeWrittenAnswer, buildExamDiagnostics } from './
 import { libraryPage, refs as referenceItems } from './pages/library.js';
 import { roadmapPage } from './pages/roadmap.js';
 import { tutorPage, starters as tutorStarters } from './pages/tutor.js';
+import { mathWorkspacePage, historyMarkup as mathHistoryMarkup } from './pages/math-workspace.js';
+import { evaluateExpression, sampleFunction, sampleNormalDensity, createPlotSvg, blackScholesPrice, compoundFutureValue, analyzeMatrix2x2, formatMathNumber, validateLatexSource, numericalDerivatives } from './core/math-workspace.js';
+import { renderMath } from './core/math-renderer.js';
+import { financeLabPage, financeLabHistoryMarkup, portfolioResultMarkup, monteCarloResultMarkup, optionsResultMarkup, optionGreeksResultMarkup, riskResultMarkup, bondResultMarkup, yieldCurveResultMarkup, stochasticResultMarkup, backtestResultMarkup } from './pages/finance-lab.js';
+import { parseSyntheticMarketDataset, portfolioAnalytics, monteCarloGBM, optionPayoffCurve, calculateRiskMetrics, bondAnalytics, simulateStochasticProcess, movingAverageBacktest, yieldCurveAnalytics } from './core/finance-simulations.js';
+import { researchStudioPage, activeResearchDataset, researchAnalysisMarkup, advancedAnalysisMarkup } from './pages/research-studio.js';
+import { parseCSV, parseResearchFile, cleanDataset, runOLS, runKNNRegression, runAR1, welchTTest, datasetToCSV, buildResearchReport } from './core/research-studio.js';
+import { runOLSWithDiagnostics, forwardAICSelection, runRandomForestRegression, runGradientBoostingRegression, runExponentialSmoothing, oneWayANOVA, chiSquareIndependence, buildStageOReport } from './core/research-advanced.js';
+import { thesisStudioPage } from './pages/thesis-studio.js';
+import { publicationCenterPage, publicationSearchResultsMarkup, publicationWritingReviewMarkup } from './pages/publication-center.js';
+import { createResearchProjectRecord, datasetFingerprint, buildThesisMarkdown, buildThesisLatex, buildResearchProjectManifest } from './core/research-projects.js';
+import { normalizeReference, formatInTextCitation, buildBibTeX, buildRIS, analyzeAcademicDraft } from './core/publication-center.js';
+import { buildLearningCoachContext, getCoachLessonOptions, resolveCoachSelection } from './core/learning-coach.js';
 import { interactiveExercises } from './data/interactive-exercises.js';
 import { validateInteractiveExercise } from './core/lesson-engine.js';
 
 const root = document.getElementById('app');
+let activeLiteratureResults = [];
 
 function toast(message, type = 'success') {
   const region = document.getElementById('toast-region');
@@ -119,6 +133,128 @@ function submitAdaptivePractice(questionId) {
   renderAdaptivePracticeFeedback(question, correct, result);
 }
 
+function financeNumber(id) {
+  const field = document.getElementById(id);
+  if (!field) throw new Error(`The ${id} input is not available.`);
+  const value = Number(field.value);
+  if (!Number.isFinite(value)) throw new Error(`Enter a valid number for ${id.replaceAll('-', ' ')}.`);
+  return value;
+}
+
+function refreshFinanceHistory() {
+  const target = document.getElementById('finance-history-list');
+  if (target) target.innerHTML = financeLabHistoryMarkup(store.get().financeLabHistory);
+}
+
+function runFinanceLabAction(action) {
+  const dataset = getDataset('market-prices');
+  if (!dataset) throw new Error('The bundled synthetic market dataset is unavailable.');
+  const setOutput = (id, markup) => {
+    const target = document.getElementById(id);
+    if (!target) throw new Error('The selected simulation output is unavailable.');
+    target.innerHTML = markup;
+  };
+  const save = (kind, label, summary, result) => {
+    store.recordFinanceLabRun({ kind, label, summary, result });
+    refreshFinanceHistory();
+  };
+  if (action === 'finance-run-portfolio') {
+    const market = parseSyntheticMarketDataset(dataset.csv);
+    const weights = ['a', 'b', 'c'].map(key => financeNumber(`portfolio-weight-${key}`) / 100);
+    const riskFree = financeNumber('portfolio-risk-free') / 100;
+    const result = portfolioAnalytics(market.series, weights, riskFree);
+    setOutput('finance-portfolio-output', portfolioResultMarkup(result));
+    save('portfolio', 'Portfolio analysis', `Weights ${weights.map(value => `${(value * 100).toFixed(0)}%`).join(' / ')}`, `${(result.annualizedReturn * 100).toFixed(2)}% return`);
+    return;
+  }
+  if (action === 'finance-run-monte-carlo') {
+    const result = monteCarloGBM({
+      initialValue: financeNumber('mc-initial'), annualDrift: financeNumber('mc-drift') / 100,
+      annualVolatility: financeNumber('mc-volatility') / 100, years: financeNumber('mc-years'),
+      paths: financeNumber('mc-paths'), stepsPerYear: financeNumber('mc-steps'), seed: financeNumber('mc-seed')
+    });
+    setOutput('finance-monte-carlo-output', monteCarloResultMarkup(result));
+    save('monte-carlo', 'Monte Carlo simulation', `${result.paths} paths · ${result.years} years · μ ${((financeNumber('mc-drift'))).toFixed(1)}% · σ ${financeNumber('mc-volatility').toFixed(1)}%`, `Median ${result.median.toFixed(2)}`);
+    return;
+  }
+  if (action === 'finance-run-options') {
+    const result = optionPayoffCurve({
+      strategy: document.getElementById('options-strategy')?.value || 'long-call',
+      spot: financeNumber('options-spot'), strike1: financeNumber('options-strike-1'),
+      strike2: financeNumber('options-strike-2'), premium1: financeNumber('options-premium-1'),
+      premium2: financeNumber('options-premium-2'), minPrice: financeNumber('options-min'), maxPrice: financeNumber('options-max')
+    });
+    setOutput('finance-options-output', optionsResultMarkup(result));
+    save('options', 'Options payoff', result.strategy.replaceAll('-', ' '), `Range P&L ${result.worstInRange.toFixed(2)} to ${result.bestInRange.toFixed(2)}`);
+    return;
+  }
+  if (action === 'finance-run-greeks') {
+    const result = blackScholesPrice({
+      spot: financeNumber('options-spot'), strike: financeNumber('options-strike-1'),
+      rate: financeNumber('greeks-rate') / 100, volatility: financeNumber('greeks-volatility') / 100,
+      time: financeNumber('greeks-time'), dividend: financeNumber('greeks-dividend') / 100,
+      option: document.getElementById('greeks-option')?.value || 'call'
+    });
+    setOutput('finance-greeks-output', optionGreeksResultMarkup(result));
+    save('option-greeks', `Black–Scholes ${result.option} Greeks`, `S ${financeNumber('options-spot')} · K ${financeNumber('options-strike-1')} · σ ${financeNumber('greeks-volatility')}% · T ${financeNumber('greeks-time')}Y`, `Value ${result.price.toFixed(4)} · Δ ${result.delta.toFixed(4)}`);
+    return;
+  }
+  if (action === 'finance-run-risk') {
+    const market = parseSyntheticMarketDataset(dataset.csv);
+    const key = document.getElementById('risk-asset')?.value || 'asset_a';
+    const series = key === 'equal'
+      ? market.series.map(prices => prices.slice(1).map((price, index) => price / prices[index] - 1)).reduce((all, values) => all.map((value, index) => value + values[index] / market.series.length), Array(market.observations - 1).fill(0))
+      : (() => { const prices = market.series[['asset_a', 'asset_b', 'asset_c'].indexOf(key)]; return prices.slice(1).map((price, index) => price / prices[index] - 1); })();
+    const confidence = Number(document.getElementById('risk-confidence')?.value || 0.95);
+    const result = calculateRiskMetrics(series, confidence);
+    setOutput('finance-risk-output', riskResultMarkup(result));
+    save('risk', 'Tail-risk analysis', `${key.replace('asset_', 'Asset ')} · ${Math.round(confidence * 100)}% confidence · ${result.observations} returns`, `Historical VaR ${ (result.historicalVaR * 100).toFixed(2)}%`);
+    return;
+  }
+  if (action === 'finance-run-bond') {
+    const result = bondAnalytics({
+      face: financeNumber('bond-face'), couponRate: financeNumber('bond-coupon') / 100,
+      yieldRate: financeNumber('bond-yield-stage-m') / 100, years: financeNumber('bond-years-stage-m'),
+      frequency: financeNumber('bond-frequency-stage-m'), yieldShock: financeNumber('bond-shock-stage-m') / 100
+    });
+    setOutput('finance-bond-output', bondResultMarkup(result));
+    save('fixed-income', 'Fixed-income analysis', `${result.years}-year bond · coupon ${(result.couponRate * 100).toFixed(2)}% · yield ${(result.yieldRate * 100).toFixed(2)}%`, `Price ${result.price.toFixed(2)}`);
+    return;
+  }
+  if (action === 'finance-run-yield-curve') {
+    const tenors = [1, 2, 3, 5, 10];
+    const rates = ['1y', '2y', '3y', '5y', '10y'].map(key => financeNumber(`curve-${key}`) / 100);
+    const result = yieldCurveAnalytics(tenors, rates);
+    setOutput('finance-yield-curve-output', yieldCurveResultMarkup(result));
+    save('yield-curve', 'Spot and forward yield curve', `${tenors.join('/')}Y tenors · continuously compounded zero rates`, `Slope ${(result.slope * 100).toFixed(2)} pp`);
+    return;
+  }
+  if (action === 'finance-run-process') {
+    const result = simulateStochasticProcess({
+      process: document.getElementById('process-type')?.value || 'gbm', initialValue: financeNumber('process-initial'),
+      drift: financeNumber('process-drift') / 100, volatility: financeNumber('process-volatility') / 100,
+      years: financeNumber('process-years'), steps: financeNumber('process-steps'), pathCount: financeNumber('process-paths'),
+      meanLevel: financeNumber('process-level'), meanReversion: financeNumber('process-speed'), seed: financeNumber('process-seed')
+    });
+    setOutput('finance-process-output', stochasticResultMarkup(result));
+    save('stochastic-process', `${result.process.toUpperCase()} simulation`, `${result.paths.length} paths · ${result.steps} steps · seed ${result.seed}`, `Mean terminal ${result.meanTerminal.toFixed(3)}`);
+    return;
+  }
+  if (action === 'finance-run-backtest') {
+    const market = parseSyntheticMarketDataset(dataset.csv);
+    const key = document.getElementById('backtest-asset')?.value || 'asset_a';
+    const index = ['asset_a', 'asset_b', 'asset_c'].indexOf(key);
+    if (index < 0) throw new Error('Choose an available synthetic price series.');
+    const result = movingAverageBacktest(market.series[index], {
+      shortWindow: financeNumber('backtest-short'), longWindow: financeNumber('backtest-long'),
+      transactionCostBps: financeNumber('backtest-cost')
+    });
+    setOutput('finance-backtest-output', backtestResultMarkup(result));
+    save('backtest', 'Moving-average backtest', `${key.replace('asset_', 'Asset ')} · ${result.shortWindow}/${result.longWindow} day averages · ${result.trades} trades`, `Strategy ${ (result.totalReturn * 100).toFixed(2)}%`);
+    return;
+  }
+}
+
 function renderCurrent(route = parseRoute()) {
   const [a, b] = route.params;
   let page = '';
@@ -141,7 +277,12 @@ function renderCurrent(route = parseRoute()) {
     }
     case 'practice': page = practicePage(); break;
     case 'playground': page = playgroundPage(); break;
+    case 'mathlab': page = mathWorkspacePage(store.get()); active = 'mathlab'; break;
     case 'projects': page = projectsPage(store.get()); break;
+    case 'financelab': page = financeLabPage(store.get()); active = 'financelab'; break;
+    case 'researchstudio': page = researchStudioPage(store.get()); active = 'researchstudio'; break;
+    case 'thesisstudio': page = thesisStudioPage(store.get(), a || null); active = 'thesisstudio'; break;
+    case 'publicationcenter': page = publicationCenterPage(store.get(), a || null); active = 'publicationcenter'; break;
     case 'exams': page = examsPage(store.get(), a); break;
     case 'library': page = libraryPage(); break;
     case 'roadmap': page = roadmapPage(); break;
@@ -152,6 +293,7 @@ function renderCurrent(route = parseRoute()) {
     default: page = dashboardPage(); active = 'dashboard';
   }
   root.innerHTML = renderShell(page, active);
+  void renderMath(root);
   document.documentElement.dataset.theme = store.get().profile.theme || 'dark';
   if (!store.get().profile.onboardingComplete) {
     document.getElementById('modal-root').innerHTML = onboardingMarkup();
@@ -190,7 +332,7 @@ function downloadFile(name, contents, type = 'application/json') {
 function showResetModal() {
   const modalRoot = document.getElementById('modal-root');
   if (!modalRoot) return;
-  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal-card confirm-modal" role="dialog" aria-modal="true"><div class="modal-kicker">RESET LEARNING DATA</div><h2>Clear your course progress?</h2><p class="modal-lead">This removes completed lessons, started courses, bookmarks, practice and exam history, project checklists, and tutor conversation history from this browser, including XP, streaks, hearts, achievements, and weekly league points. Your profile preferences and skill ratings will remain.</p><div class="modal-actions"><button class="button button-ghost" data-action="close-modal">Cancel</button><button class="button button-danger" data-action="reset-progress">Reset progress</button></div></section></div>`;
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal-card confirm-modal" role="dialog" aria-modal="true"><div class="modal-kicker">RESET LEARNING DATA</div><h2>Clear your course progress?</h2><p class="modal-lead">This removes completed lessons, started courses, bookmarks, practice and exam history, project checklists, and tutor conversation history from this browser, including XP, streaks, hearts, achievements, and weekly league points. Your profile preferences, skill ratings, and saved Thesis Studio research projects will remain; delete research projects separately from the Thesis Studio.</p><div class="modal-actions"><button class="button button-ghost" data-action="close-modal">Cancel</button><button class="button button-danger" data-action="reset-progress">Reset progress</button></div></section></div>`;
 }
 
 async function copyText(text) {
@@ -346,9 +488,11 @@ function appendTutorMessage(role, content) {
   label.textContent = role === 'assistant' ? 'QUANTCAMP TUTOR' : 'YOU';
   const body = document.createElement('div');
   body.className = 'tutor-message-body';
+  if (role === 'assistant') body.dataset.mathRender = 'true';
   body.textContent = content;
   message.append(label, body);
   history.append(message);
+  if (role === 'assistant') void renderMath(message);
   history.scrollTop = history.scrollHeight;
 }
 
@@ -371,7 +515,14 @@ async function submitTutor(event) {
   try {
     const response = await fetch('/api/tutor', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ message, mode, context, history: prior.slice(-8).map(item => ({ role: item.role, content: item.content })) })
+      body: JSON.stringify({
+        message, mode, context,
+        history: prior.slice(-8).map(item => ({ role: item.role, content: item.content })),
+        learningContext: buildLearningCoachContext(store.get(), {
+          courseId: document.getElementById('tutor-source-course')?.value,
+          lessonId: document.getElementById('tutor-source-lesson')?.value
+        }).serialized
+      })
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || `Tutor request failed (${response.status}).`);
@@ -504,6 +655,453 @@ document.addEventListener('click', async (event) => {
   const actionButton = event.target.closest('[data-action]');
   if (!actionButton) return;
   const action = actionButton.dataset.action;
+  if (action === 'publication-doi-lookup') {
+    const doi = document.getElementById('publication-manual-doi')?.value?.trim() || '';
+    if (!doi) { toast('Enter a DOI before requesting a lookup.', 'info'); return; }
+    actionButton.disabled = true; actionButton.textContent = 'Looking up…';
+    try {
+      const response = await fetch(`/api/literature/doi?doi=${encodeURIComponent(doi)}`, { headers: { accept: 'application/json' } });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `DOI lookup failed (HTTP ${response.status}).`);
+      const item = Array.isArray(body.items) ? body.items[0] : null;
+      if (!item) throw new Error('Crossref did not return a metadata record for this DOI.');
+      const result = store.addResearchProjectReference(actionButton.dataset.projectId, normalizeReference(item, 'crossref'));
+      if (!result.success) throw new Error(result.reason);
+      renderCurrent(); toast('Crossref DOI metadata added. Check it against the publisher record.');
+    } catch (error) { toast(error.message || 'DOI lookup unavailable.', 'info'); }
+    finally { actionButton.disabled = false; actionButton.textContent = 'Look up DOI in Crossref'; }
+    return;
+  }
+  if (action === 'publication-search') {
+    const query = document.getElementById('publication-search-query')?.value?.trim() || '';
+    const status = document.getElementById('publication-search-status');
+    const results = document.getElementById('publication-search-results');
+    if (query.length < 3) { if (status) status.textContent = 'Enter at least three characters to search.'; return; }
+    actionButton.disabled = true; actionButton.textContent = 'Searching…';
+    if (status) status.textContent = 'Searching Crossref bibliographic metadata…';
+    if (results) results.innerHTML = '';
+    try {
+      const response = await fetch(`/api/literature/search?q=${encodeURIComponent(query)}&rows=8`, { headers: { accept: 'application/json' } });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `Literature search failed (HTTP ${response.status}).`);
+      activeLiteratureResults = (Array.isArray(body.items) ? body.items : []).map(item => normalizeReference(item, 'crossref'));
+      if (results) results.innerHTML = publicationSearchResultsMarkup(activeLiteratureResults, actionButton.dataset.projectId);
+      if (status) status.textContent = `${activeLiteratureResults.length} records returned from Crossref. Retrieved ${new Date(body.retrievedAt).toLocaleString()}${body.cached ? ' · cached result' : ''}. Check every record against its publisher or original work.`;
+    } catch (error) {
+      activeLiteratureResults = [];
+      if (status) status.textContent = error.message || 'Search unavailable. Check the server and internet connection.';
+    } finally { actionButton.disabled = false; actionButton.textContent = 'Search Crossref'; }
+    return;
+  }
+  if (action === 'publication-add-search-result') {
+    const index = Number(actionButton.dataset.resultIndex);
+    const reference = activeLiteratureResults[index];
+    if (!reference) { toast('Search result is no longer available. Search again.', 'info'); return; }
+    const result = store.addResearchProjectReference(actionButton.dataset.projectId || parseRoute().params[0], reference);
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Reference added to the project bibliography. Verify the publisher details before citing.'); return;
+  }
+  if (action === 'publication-remove-reference') {
+    const result = store.removeResearchProjectReference(actionButton.dataset.projectId, actionButton.dataset.ref);
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Reference removed from the project bibliography.'); return;
+  }
+  if (action === 'publication-check-reference') {
+    const result = store.markResearchReferenceChecked(actionButton.dataset.projectId, actionButton.dataset.ref, actionButton.dataset.checked === 'true');
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast(actionButton.dataset.checked === 'true' ? 'Reference marked as checked by you.' : 'Reference returned to unchecked status.', 'info'); return;
+  }
+  if (action === 'publication-copy-citation') {
+    const project = store.get().researchProjects?.find(item => item.id === (actionButton.dataset.projectId || parseRoute().params[0]));
+    const index = (project?.references || []).findIndex(item => item.id === actionButton.dataset.ref);
+    if (!project || index < 0) { toast('Reference not found.', 'info'); return; }
+    await copyText(formatInTextCitation(project.references[index], index, project.citationStyle || 'APA7')); return;
+  }
+  if (action === 'publication-export-bib' || action === 'publication-export-ris') {
+    const project = store.get().researchProjects?.find(item => item.id === actionButton.dataset.projectId);
+    if (!project) { toast('Research project not found.', 'info'); return; }
+    const slug = (project.title || 'research-project').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'research-project';
+    if (action === 'publication-export-bib') downloadFile(`${slug}-references.bib`, buildBibTeX(project), 'application/x-bibtex');
+    else downloadFile(`${slug}-references.ris`, buildRIS(project), 'application/x-research-info-systems');
+    toast('Reference export prepared. Check metadata and citation formatting before submission.'); return;
+  }
+  if (action === 'publication-local-review') {
+    const project = store.get().researchProjects?.find(item => item.id === actionButton.dataset.projectId);
+    const key = document.getElementById('publication-writing-section')?.value;
+    const output = document.getElementById('publication-writing-results');
+    if (!project || !key) { toast('Choose a project section to review.', 'info'); return; }
+    const label = document.getElementById('publication-writing-section')?.selectedOptions?.[0]?.textContent || key;
+    const report = analyzeAcademicDraft(project[key] || '', { section: label, referenceCount: project.references?.length || 0 });
+    if (output) output.innerHTML = publicationWritingReviewMarkup(report);
+    return;
+  }
+  if (action === 'publication-ai-review') {
+    const project = store.get().researchProjects?.find(item => item.id === actionButton.dataset.projectId);
+    const key = document.getElementById('publication-writing-section')?.value;
+    const output = document.getElementById('publication-ai-results');
+    const draft = project && key ? String(project[key] || '') : '';
+    if (!project || !draft.trim()) { toast('Save some text in the selected chapter before requesting an AI review.', 'info'); return; }
+    if (draft.length > 2400) { toast('Select a shorter section (2,400 characters or fewer) for the AI review.', 'info'); return; }
+    const label = document.getElementById('publication-writing-section')?.selectedOptions?.[0]?.textContent || key;
+    actionButton.disabled = true; actionButton.textContent = 'Reviewing…';
+    if (output) output.textContent = 'Sending the selected section to the configured QuantCamp Tutor…';
+    try {
+      const response = await fetch('/api/tutor', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        mode: 'review',
+        message: `Review this ${label} draft as an academic editor. Give feedback on clarity, structure, precision, transitions, technical wording, and whether claims appear to need evidence. Do not invent facts, sources, citations, or results. Do not rewrite the entire section. Provide a short prioritized critique and up to three example sentence-level improvements that preserve the supplied meaning. Draft:\n\n${draft}`,
+        context: 'QuantCamp Publication Center academic writing review',
+        learningContext: JSON.stringify({ projectTitle: project.title, researchQuestion: project.researchQuestion, selectedSection: label, citationStyle: project.citationStyle || 'APA7', references: (project.references || []).slice(0, 20).map(item => ({ title: item.title, authors: item.authors, year: item.year, doi: item.doi })), savedAnalysisSummaries: (project.analyses || []).slice(-4).map(item => ({ method: item.method, summary: item.summary, verification: item.verification })) })
+      }) });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `AI review failed (HTTP ${response.status}).`);
+      if (output) output.innerHTML = `<div class="publication-ai-response"><strong>AI writing feedback · ${escapeHtml(body.model || 'Configured model')}</strong><pre>${escapeHtml(body.answer || '')}</pre><p class="muted-note">AI feedback may be incomplete or incorrect. Check all suggestions and keep your own academic judgment.</p></div>`;
+    } catch (error) { if (output) output.innerHTML = `<p class="finance-error">${escapeHtml(error.message || 'AI writing review is unavailable.')}</p>`; }
+    finally { actionButton.disabled = false; actionButton.textContent = 'Review with AI Tutor'; }
+    return;
+  }
+  if (action === 'thesis-insert-citation') {
+    const projectId = actionButton.dataset.id;
+    const project = store.get().researchProjects?.find(item => item.id === projectId);
+    const referenceId = document.getElementById('thesis-citation-reference')?.value;
+    const targetId = document.getElementById('thesis-citation-target')?.value;
+    const style = document.getElementById('thesis-citation-style')?.value || project?.citationStyle || 'APA7';
+    const index = (project?.references || []).findIndex(item => item.id === referenceId);
+    const target = document.getElementById(targetId);
+    if (!project || index < 0 || !target) { toast('Choose a saved reference and a chapter field.', 'info'); return; }
+    const citation = formatInTextCitation(project.references[index], index, style);
+    const start = Number.isInteger(target.selectionStart) ? target.selectionStart : target.value.length;
+    const end = Number.isInteger(target.selectionEnd) ? target.selectionEnd : start;
+    const before = target.value.slice(0, start); const after = target.value.slice(end);
+    const prefix = before && !/\s$/.test(before) ? ' ' : '';
+    const insertion = `${prefix}${citation}`;
+    target.value = `${before}${insertion}${after}`;
+    target.focus(); target.setSelectionRange(before.length + insertion.length, before.length + insertion.length);
+    toast('Citation inserted. Save the thesis project to keep the updated chapter text.'); return;
+  }
+  if (action === 'thesis-project-create') {
+    try {
+      const dataset = activeResearchDataset(store.get());
+      const project = createResearchProjectRecord({
+        title: document.getElementById('thesis-new-title')?.value,
+        researchQuestion: document.getElementById('thesis-new-question')?.value,
+        objectives: document.getElementById('thesis-new-objective')?.value,
+        abstract: document.getElementById('thesis-new-abstract')?.value
+      }, dataset);
+      const created = store.createResearchProject(project);
+      if (!created.success) throw new Error(created.reason);
+      navigate(`/thesisstudio/${encodeURIComponent(created.projectId)}`);
+      toast('Research project created with a dataset snapshot.');
+    } catch (error) { toast(error.message || 'The research project could not be created.', 'info'); }
+    return;
+  }
+  if (action === 'thesis-project-save') {
+    const id = actionButton.dataset.id;
+    const value = fieldId => document.getElementById(fieldId)?.value || '';
+    const result = store.updateResearchProject(id, {
+      title: value('thesis-title'), status: value('thesis-status'), abstract: value('thesis-abstract'), background: value('thesis-background'),
+      problemStatement: value('thesis-problem'), researchQuestion: value('thesis-question'), objectives: value('thesis-objectives'),
+      nullHypothesis: value('thesis-h0'), alternativeHypothesis: value('thesis-h1'), scope: value('thesis-scope'),
+      literatureSynthesis: value('thesis-lit-synthesis'), literatureSources: value('thesis-lit-sources'),
+      researchDesign: value('thesis-design'), dataDescription: value('thesis-data-description'), variables: value('thesis-variables'),
+      analysisPlan: value('thesis-analysis-plan'), resultsDiscussion: value('thesis-results-discussion'),
+      conclusion: value('thesis-conclusion'), recommendations: value('thesis-recommendations'), limitations: value('thesis-limitations'),
+      citationStyle: value('thesis-citation-style') || undefined
+    });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Research project changes saved locally.'); return;
+  }
+  if (action === 'thesis-project-refresh-dataset') {
+    const result = store.refreshResearchProjectDataset(actionButton.dataset.id, activeResearchDataset(store.get()));
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Project dataset snapshot refreshed. Previous attached results remain labelled with their original match status.'); return;
+  }
+  if (action === 'thesis-project-attach-analyses') {
+    const id = actionButton.dataset.id;
+    const selected = [...document.querySelectorAll('input[name="thesis-analysis"]:checked')].map(input => Number(input.value)).filter(Number.isInteger);
+    const history = store.get().researchStudioHistory || [];
+    if (!selected.length) { toast('Select at least one saved analysis.', 'info'); return; }
+    let attached = 0, failed = [];
+    for (const index of selected) {
+      const result = store.attachResearchProjectAnalysis(id, history[index]);
+      if (result.success) attached++; else failed.push(result.reason);
+    }
+    renderCurrent();
+    toast(attached ? `${attached} analysis result${attached === 1 ? '' : 's'} attached${failed.length ? `; ${failed.length} could not be attached` : ''}.` : (failed[0] || 'No analysis was attached.'), attached ? 'success' : 'info');
+    return;
+  }
+  if (action === 'thesis-project-delete') {
+    const id = actionButton.dataset.id;
+    if (typeof window.confirm === 'function' && !window.confirm('Delete this research project and its attached analysis snapshots? This cannot be undone.')) return;
+    if (store.deleteResearchProject(id)) { renderCurrent(); toast('Research project deleted.'); }
+    else toast('Research project not found.', 'info');
+    return;
+  }
+  if (action.startsWith('thesis-project-export-')) {
+    const project = store.get().researchProjects?.find(item => item.id === actionButton.dataset.id);
+    if (!project) { toast('Research project not found.', 'info'); return; }
+    const slug = (project.title || 'research-project').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'research-project';
+    if (action === 'thesis-project-export-md') downloadFile(`${slug}-research-draft.md`, buildThesisMarkdown(project), 'text/markdown');
+    if (action === 'thesis-project-export-tex') downloadFile(`${slug}-research-draft.tex`, buildThesisLatex(project), 'application/x-tex');
+    if (action === 'thesis-project-export-json') downloadFile(`${slug}-reproducibility-manifest.json`, JSON.stringify(buildResearchProjectManifest(project), null, 2), 'application/json');
+    if (action === 'thesis-project-export-csv' && project.dataset?.csvSnapshot) downloadFile(`${slug}-dataset-snapshot.csv`, project.dataset.csvSnapshot, 'text/csv');
+    toast('Research export prepared. Review it before academic submission.'); return;
+  }
+  if (action.startsWith('finance-run-')) {
+    try { runFinanceLabAction(action); toast('Simulation completed and saved to local history.'); }
+    catch (error) { const target = actionButton.closest('.finance-lab-card')?.querySelector('.finance-output'); if (target) target.innerHTML = `<p class=\"finance-error\">${escapeHtml(error.message || 'The simulation could not be completed.')}</p>`; toast(error.message || 'Simulation could not be completed.', 'info'); }
+    return;
+  }
+  if (action === 'finance-clear-history') { store.clearFinanceLabHistory(); refreshFinanceHistory(); toast('Simulation history cleared.'); return; }
+  if (action === 'research-studio-clean') {
+    try {
+      const dataset = activeResearchDataset(store.get());
+      const cleaned = cleanDataset(dataset, { missing: document.getElementById('research-missing-strategy')?.value || 'drop', duplicates: document.getElementById('research-duplicate-strategy')?.value || 'remove' });
+      if (!store.setResearchStudioDataset(cleaned)) throw new Error('The cleaned dataset exceeds local storage limits.');
+      renderCurrent(); toast(`Cleaning applied: ${cleaned.lastCleaning.rowsRemoved} rows removed.`);
+    } catch (error) { toast(error.message || 'Cleaning failed.', 'info'); }
+    return;
+  }
+  if (action === 'research-studio-restore') {
+    if (store.restoreResearchStudioDataset()) { renderCurrent(); toast('Original imported data restored.'); }
+    else toast('The built-in sample is already in its original state.', 'info');
+    return;
+  }
+  if (action === 'research-studio-run-ols') {
+    try {
+      const dataset = activeResearchDataset(store.get());
+      const selected = [...(document.getElementById('research-ols-predictors')?.selectedOptions || [])].map(option => option.value);
+      const result = runOLS(dataset, { target: document.getElementById('research-ols-target')?.value, predictors: selected, testRatio: Number(document.getElementById('research-ols-test')?.value || .2) });
+      const target = document.getElementById('research-ols-output'); if (target) target.innerHTML = researchAnalysisMarkup(result);
+      store.saveResearchStudioRun({ datasetId: dataset.id, datasetName: dataset.name, datasetFingerprint: datasetFingerprint(dataset), method: result.method, summary: `${result.target} · test RMSE ${result.test.rmse.toPrecision(5)} · test R² ${result.test.r2 === null ? 'n/a' : result.test.r2.toFixed(3)}`, result });
+      toast('Regression fitted and evaluated on the chronological holdout.');
+    } catch (error) { const target = document.getElementById('research-ols-output'); if (target) target.innerHTML = `<p class="finance-error">${escapeHtml(error.message || 'Unable to fit this model.')}</p>`; toast(error.message || 'Regression failed.', 'info'); }
+    return;
+  }
+  if (action === 'research-studio-run-knn') {
+    try {
+      const dataset = activeResearchDataset(store.get());
+      const selected = [...(document.getElementById('research-knn-predictors')?.selectedOptions || [])].map(option => option.value);
+      const result = runKNNRegression(dataset, { target: document.getElementById('research-knn-target')?.value, predictors: selected, neighbors: Number(document.getElementById('research-knn-k')?.value || 5) });
+      const target = document.getElementById('research-knn-output'); if (target) target.innerHTML = researchAnalysisMarkup(result);
+      store.saveResearchStudioRun({ datasetId: dataset.id, datasetName: dataset.name, datasetFingerprint: datasetFingerprint(dataset), method: result.method, summary: `${result.target} · k=${result.neighbors} · test RMSE ${result.test.rmse.toPrecision(5)}`, result });
+      toast('k-NN model fitted and evaluated on the chronological holdout.');
+    } catch (error) { const target = document.getElementById('research-knn-output'); if (target) target.innerHTML = `<p class="finance-error">${escapeHtml(error.message || 'Unable to fit this model.')}</p>`; toast(error.message || 'Machine-learning model failed.', 'info'); }
+    return;
+  }
+  if (action === 'research-studio-run-ar1') {
+    try {
+      const dataset = activeResearchDataset(store.get());
+      const result = runAR1(dataset, { series: document.getElementById('research-ar1-series')?.value, testRatio: Number(document.getElementById('research-ar1-test')?.value || .2) });
+      const target = document.getElementById('research-ar1-output'); if (target) target.innerHTML = researchAnalysisMarkup(result);
+      store.saveResearchStudioRun({ datasetId: dataset.id, datasetName: dataset.name, datasetFingerprint: datasetFingerprint(dataset), method: result.method, summary: `${result.series} · test RMSE ${result.test.rmse.toPrecision(5)} · φ ${result.phi.toFixed(3)}`, result });
+      toast('AR(1) baseline fitted and evaluated.');
+    } catch (error) { const target = document.getElementById('research-ar1-output'); if (target) target.innerHTML = `<p class="finance-error">${escapeHtml(error.message || 'Unable to fit this time-series model.')}</p>`; toast(error.message || 'Time-series model failed.', 'info'); }
+    return;
+  }
+  if (action === 'research-studio-run-ttest') {
+    try {
+      const dataset = activeResearchDataset(store.get());
+      const result = welchTTest(dataset, { valueColumn: document.getElementById('research-ttest-value')?.value, groupColumn: document.getElementById('research-ttest-group')?.value, groupA: document.getElementById('research-ttest-a')?.value, groupB: document.getElementById('research-ttest-b')?.value });
+      const target = document.getElementById('research-ttest-output'); if (target) target.innerHTML = researchAnalysisMarkup(result);
+      store.saveResearchStudioRun({ datasetId: dataset.id, datasetName: dataset.name, datasetFingerprint: datasetFingerprint(dataset), method: result.method, summary: `${result.groupA} vs ${result.groupB} · p = ${result.pValue.toPrecision(4)}`, result });
+      toast('Welch two-sample test completed.');
+    } catch (error) { const target = document.getElementById('research-ttest-output'); if (target) target.innerHTML = `<p class="finance-error">${escapeHtml(error.message || 'Unable to run this test.')}</p>`; toast(error.message || 'Hypothesis test failed.', 'info'); }
+    return;
+  }
+  if (action.startsWith('research-o-')) {
+    const outputIds = {
+      'research-o-run-diagnostics': 'research-o-diagnostics-output',
+      'research-o-run-selection': 'research-o-selection-output',
+      'research-o-run-forest': 'research-o-tree-output',
+      'research-o-run-boost': 'research-o-tree-output',
+      'research-o-run-smoothing': 'research-o-smooth-output',
+      'research-o-run-anova': 'research-o-anova-output',
+      'research-o-run-chi': 'research-o-chi-output'
+    };
+    const outputId = outputIds[action];
+    if (!outputId) return;
+    try {
+      const dataset = activeResearchDataset(store.get());
+      const selected = id => [...(document.getElementById(id)?.selectedOptions || [])].map(option => option.value);
+      const value = id => document.getElementById(id)?.value;
+      let result;
+      if (action === 'research-o-run-diagnostics') result = runOLSWithDiagnostics(dataset, { target: value('research-o-diagnostic-target'), predictors: selected('research-o-diagnostic-predictors') });
+      if (action === 'research-o-run-selection') { const candidates = selected('research-o-selection-candidates'); const maxPredictors = Math.min(Number(value('research-o-selection-max') || 5), candidates.length); result = forwardAICSelection(dataset, { target: value('research-o-selection-target'), candidates, maxPredictors }); }
+      if (action === 'research-o-run-forest') result = runRandomForestRegression(dataset, { target: value('research-o-tree-target'), predictors: selected('research-o-tree-predictors'), trees: Number(value('research-o-forest-trees') || 40) });
+      if (action === 'research-o-run-boost') result = runGradientBoostingRegression(dataset, { target: value('research-o-tree-target'), predictors: selected('research-o-tree-predictors'), estimators: Number(value('research-o-boost-stages') || 40) });
+      if (action === 'research-o-run-smoothing') result = runExponentialSmoothing(dataset, { series: value('research-o-smooth-series'), method: value('research-o-smooth-method'), alpha: Number(value('research-o-smooth-alpha') || .3), beta: Number(value('research-o-smooth-beta') || .1) });
+      if (action === 'research-o-run-anova') result = oneWayANOVA(dataset, { valueColumn: value('research-o-anova-value'), groupColumn: value('research-o-anova-group') });
+      if (action === 'research-o-run-chi') result = chiSquareIndependence(dataset, { rowColumn: value('research-o-chi-row'), columnColumn: value('research-o-chi-column') });
+      const output = document.getElementById(outputId);
+      if (output) output.innerHTML = advancedAnalysisMarkup(result);
+      let summary = result.method;
+      if (result.test?.rmse != null) summary += ` · holdout RMSE ${result.test.rmse.toPrecision(5)}`;
+      else if (result.holdout?.rmse != null) summary += ` · holdout RMSE ${result.holdout.rmse.toPrecision(5)}`;
+      else if (result.pValue != null) summary += ` · p = ${result.pValue.toPrecision(4)}`;
+      else if (result.selected) summary += ` · ${result.selected.length ? result.selected.join(', ') : 'intercept only'}`;
+      store.saveResearchStudioRun({ datasetId: dataset.id, datasetName: dataset.name, datasetFingerprint: datasetFingerprint(dataset), method: result.method, summary, result });
+      toast(`${result.method} completed.`);
+    } catch (error) {
+      const output = document.getElementById(outputId);
+      if (output) output.innerHTML = `<p class="finance-error">${escapeHtml(error.message || 'The advanced analysis could not be completed.')}</p>`;
+      toast(error.message || 'Advanced analysis failed.', 'info');
+    }
+    return;
+  }
+  if (action === 'research-studio-clear-history') { store.clearResearchStudioHistory(); renderCurrent(); toast('Research analysis history cleared.'); return; }
+  if (action === 'research-studio-export-csv') {
+    const dataset = activeResearchDataset(store.get());
+    downloadFile(`quantcamp-cleaned-${(dataset.name || 'dataset').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, datasetToCSV(dataset), 'text/csv');
+    toast('Cleaned dataset CSV exported.'); return;
+  }
+  if (action === 'research-studio-export-report') {
+    const dataset = activeResearchDataset(store.get());
+    const history = store.get().researchStudioHistory || [];
+    const analyses = history.filter(item => item.result && item.datasetId === dataset.id).slice(-25).map(item => ({ method: item.method, summary: item.summary, at: item.at, result: item.result }));
+    const report = buildStageOReport(buildResearchReport(dataset, analyses), analyses);
+    downloadFile('quantcamp-research-report.json', JSON.stringify(report, null, 2), 'application/json');
+    toast('Reproducible research report exported.'); return;
+  }
+  if (action === 'math-render-equation') {
+    const source = document.getElementById('math-equation-source')?.value || '';
+    const preview = document.getElementById('math-equation-preview');
+    const status = document.getElementById('math-equation-status');
+    if (!preview) return;
+    const validation = validateLatexSource(source);
+    if (!validation.valid) {
+      preview.textContent = validation.message;
+      if (status) { status.textContent = 'Equation not rendered'; status.className = 'math-render-status is-fallback'; }
+      return;
+    }
+    // Use textContent rather than HTML so learner-entered TeX cannot inject markup.
+    preview.textContent = `\\[${validation.source}\\]`;
+    if (status) { status.textContent = 'Rendering equation…'; status.className = 'math-render-status'; }
+    const rendered = await renderMath(preview);
+    if (status && rendered) status.textContent = 'Rendered';
+    store.recordMathWorkspaceCalculation({ kind: 'equation', label: 'LaTeX equation', expression: validation.source.slice(0, 180), result: 'Equation preview updated' });
+    const history = document.getElementById('math-history-list'); if (history) history.innerHTML = mathHistoryMarkup(store.get().mathWorkspaceHistory);
+    return;
+  }
+  if (action === 'math-compound-growth') {
+    const target = document.getElementById('math-compound-result');
+    if (!target) return;
+    try {
+      const inputs = {
+        presentValue: Number(document.getElementById('compound-pv')?.value),
+        annualRate: Number(document.getElementById('compound-rate')?.value) / 100,
+        years: Number(document.getElementById('compound-years')?.value),
+        compoundsPerYear: Number(document.getElementById('compound-frequency')?.value)
+      };
+      const value = compoundFutureValue(inputs);
+      const formatted = formatMathNumber(value, 10);
+      target.innerHTML = `<span>FUTURE VALUE</span><strong>${escapeHtml(formatted)}</strong><small>Interest earned: ${escapeHtml(formatMathNumber(value - inputs.presentValue, 8))} · Nominal annual rate compounded ${inputs.compoundsPerYear} time(s) per year.</small>`;
+      store.recordMathWorkspaceCalculation({ kind: 'financial-model', label: 'Compound growth', expression: `PV=${inputs.presentValue}, j=${inputs.annualRate}, T=${inputs.years}, m=${inputs.compoundsPerYear}`, result: formatted });
+      const history = document.getElementById('math-history-list'); if (history) history.innerHTML = mathHistoryMarkup(store.get().mathWorkspaceHistory);
+    } catch (error) { target.innerHTML = `<span>CHECK INPUT</span><strong>Unable to calculate</strong><small>${escapeHtml(error.message || 'Invalid assumptions.')}</small>`; }
+    return;
+  }
+  if (action === 'math-evaluate' || action === 'math-example') {
+    const field = document.getElementById('math-expression');
+    if (action === 'math-example' && field) field.value = actionButton.dataset.expression || '';
+    const expression = field?.value || '';
+    const result = document.getElementById('math-calculator-result');
+    if (!result) return;
+    try {
+      const value = evaluateExpression(expression);
+      const formatted = formatMathNumber(value, 10);
+      result.innerHTML = `<span>RESULT</span><strong>${escapeHtml(formatted)}</strong><small>Evaluated using QuantCamp’s bounded mathematical expression parser.</small>`;
+      store.recordMathWorkspaceCalculation({ kind: 'expression', label: 'Expression calculator', expression, result: formatted });
+      const history = document.getElementById('math-history-list'); if (history) history.innerHTML = mathHistoryMarkup(store.get().mathWorkspaceHistory);
+    } catch (error) {
+      result.innerHTML = `<span>CHECK INPUT</span><strong>Unable to evaluate</strong><small>${escapeHtml(error.message || 'Invalid expression.')}</small>`;
+    }
+    return;
+  }
+  if (action === 'math-derive-numerically') {
+    const target = document.getElementById('math-derivative-result');
+    if (!target) return;
+    const expression = document.getElementById('math-derivative-expression')?.value || '';
+    const at = Number(document.getElementById('math-derivative-at')?.value);
+    const step = Number(document.getElementById('math-derivative-step')?.value);
+    try {
+      const result = numericalDerivatives(expression, at, step);
+      const first = formatMathNumber(result.firstDerivative, 9);
+      const second = formatMathNumber(result.secondDerivative, 9);
+      target.innerHTML = `<span>NUMERICAL DERIVATIVES AT x = ${escapeHtml(formatMathNumber(at))}</span><strong>f′(x) ≈ ${escapeHtml(first)}</strong><small>f(x) = ${escapeHtml(formatMathNumber(result.value))} · f″(x) ≈ ${escapeHtml(second)} · h = ${escapeHtml(formatMathNumber(step))}</small>`;
+      store.recordMathWorkspaceCalculation({ kind: 'calculus', label: 'Numerical derivative', expression: `f(x) = ${expression}; x₀ = ${at}; h = ${step}`, result: `f′ ≈ ${first}, f″ ≈ ${second}` });
+      const history = document.getElementById('math-history-list'); if (history) history.innerHTML = mathHistoryMarkup(store.get().mathWorkspaceHistory);
+    } catch (error) { target.innerHTML = `<span>CHECK INPUT</span><strong>Unable to estimate</strong><small>${escapeHtml(error.message || 'Invalid function.')}</small>`; }
+    return;
+  }
+  if (action === 'math-plot-function') {
+    const expression = document.getElementById('math-plot-expression')?.value || '';
+    const lower = Number(document.getElementById('math-plot-min')?.value);
+    const upper = Number(document.getElementById('math-plot-max')?.value);
+    const target = document.getElementById('math-function-plot');
+    if (!target) return;
+    try {
+      const plot = sampleFunction(expression, { min: lower, max: upper, points: 121 });
+      target.innerHTML = createPlotSvg(plot, { title: `Plot of y equals ${expression}` });
+      store.recordMathWorkspaceCalculation({ kind: 'plot', label: 'Function plot', expression: `y = ${expression} · x ∈ [${lower}, ${upper}]`, result: `${plot.validPoints} plotted points` });
+      const history = document.getElementById('math-history-list'); if (history) history.innerHTML = mathHistoryMarkup(store.get().mathWorkspaceHistory);
+    } catch (error) { target.innerHTML = `<div class="math-tool-error">${escapeHtml(error.message || 'Unable to plot function.')}</div>`; }
+    return;
+  }
+  if (action === 'math-plot-normal') {
+    const mean = Number(document.getElementById('math-normal-mean')?.value);
+    const standardDeviation = Number(document.getElementById('math-normal-sd')?.value);
+    const target = document.getElementById('math-normal-plot');
+    if (!target) return;
+    try {
+      const plot = sampleNormalDensity({ mean, standardDeviation, points: 121 });
+      target.innerHTML = createPlotSvg(plot, { title: `Normal density with mean ${mean} and standard deviation ${standardDeviation}` });
+      store.recordMathWorkspaceCalculation({ kind: 'distribution', label: 'Normal distribution', expression: `μ = ${mean}, σ = ${standardDeviation}`, result: `Peak density ${formatMathNumber(plot.yMax, 6)}` });
+      const history = document.getElementById('math-history-list'); if (history) history.innerHTML = mathHistoryMarkup(store.get().mathWorkspaceHistory);
+    } catch (error) { target.innerHTML = `<div class="math-tool-error">${escapeHtml(error.message || 'Unable to plot distribution.')}</div>`; }
+    return;
+  }
+  if (action === 'math-black-scholes') {
+    const target = document.getElementById('math-black-scholes-result');
+    if (!target) return;
+    try {
+      const inputs = {
+        spot: Number(document.getElementById('bs-spot')?.value),
+        strike: Number(document.getElementById('bs-strike')?.value),
+        rate: Number(document.getElementById('bs-rate')?.value) / 100,
+        volatility: Number(document.getElementById('bs-volatility')?.value) / 100,
+        time: Number(document.getElementById('bs-time')?.value),
+        dividend: Number(document.getElementById('bs-dividend')?.value) / 100,
+        option: document.getElementById('bs-option')?.value || 'call'
+      };
+      const result = blackScholesPrice(inputs);
+      const formatted = formatMathNumber(result.price, 9);
+      target.innerHTML = `<span>${result.option.toUpperCase()} VALUE</span><strong>${escapeHtml(formatted)}</strong><small>d₁ = ${escapeHtml(formatMathNumber(result.d1, 6))} · d₂ = ${escapeHtml(formatMathNumber(result.d2, 6))} · Delta = ${escapeHtml(formatMathNumber(result.delta, 6))} · Vega = ${escapeHtml(formatMathNumber(result.vega, 6))}</small>`;
+      store.recordMathWorkspaceCalculation({ kind: 'financial-model', label: `Black–Scholes ${result.option}`, expression: `S=${inputs.spot}, K=${inputs.strike}, r=${inputs.rate}, σ=${inputs.volatility}, T=${inputs.time}, q=${inputs.dividend}`, result: formatted });
+      const history = document.getElementById('math-history-list'); if (history) history.innerHTML = mathHistoryMarkup(store.get().mathWorkspaceHistory);
+    } catch (error) { target.innerHTML = `<span>CHECK INPUT</span><strong>Unable to calculate</strong><small>${escapeHtml(error.message || 'Invalid model inputs.')}</small>`; }
+    return;
+  }
+  if (action === 'math-matrix-analyze') {
+    const target = document.getElementById('math-matrix-result');
+    if (!target) return;
+    try {
+      const values = ['matrix-a', 'matrix-b', 'matrix-c', 'matrix-d'].map(id => document.getElementById(id)?.value);
+      const result = analyzeMatrix2x2(values);
+      const determinant = formatMathNumber(result.determinant, 9);
+      const inverse = result.inverse
+        ? `<div class="matrix-inverse-grid">${result.inverse.flat().map(value => `<span>${escapeHtml(formatMathNumber(value, 8))}</span>`).join('')}</div>`
+        : '<small>This matrix is singular; an inverse does not exist.</small>';
+      target.innerHTML = `<span>DETERMINANT</span><strong>${escapeHtml(determinant)}</strong><small>${result.singular ? 'Singular matrix' : 'Inverse matrix'}</small>${inverse}`;
+      store.recordMathWorkspaceCalculation({ kind: 'matrix', label: '2 × 2 matrix analysis', expression: `[[${values[0]}, ${values[1]}], [${values[2]}, ${values[3]}]]`, result: `det(A) = ${determinant}` });
+      const history = document.getElementById('math-history-list'); if (history) history.innerHTML = mathHistoryMarkup(store.get().mathWorkspaceHistory);
+    } catch (error) { target.innerHTML = `<span>CHECK INPUT</span><strong>Unable to analyze</strong><small>${escapeHtml(error.message || 'Invalid matrix.')}</small>`; }
+    return;
+  }
+  if (action === 'math-history-clear') {
+    store.clearMathWorkspaceHistory();
+    const history = document.getElementById('math-history-list'); if (history) history.innerHTML = mathHistoryMarkup([]);
+    toast('Calculation history cleared.'); return;
+  }
   if (action === 'project-open') { const detail=document.getElementById('project-detail'); if(detail) detail.innerHTML=projectDetail(actionButton.dataset.id,store.get()); return; }
   if (action === 'project-copy-code') { await copyText(projectStarterCode(actionButton.dataset.id)); return; }
   if (action === 'project-load-code') { const code=projectStarterCode(actionButton.dataset.id); if(code){localStorage.setItem('quantcamp.python.code',code);navigate('playground');} return; }
@@ -512,7 +1110,7 @@ document.addEventListener('click', async (event) => {
   if (action === 'project-save-submission') { const id=actionButton.dataset.id; const report=document.querySelector(`[data-project-report="${id}"]`)?.value||''; const artifact=document.querySelector(`[data-project-artifact="${id}"]`)?.value||''; if(!report.trim()){toast('Add a research summary before saving.','info');return;} store.saveProjectSubmission(id,{report:report.trim(),artifact:artifact.trim()}); const detail=document.getElementById('project-detail'); if(detail) detail.innerHTML=projectDetail(id,store.get()); toast('Project submission saved in this browser.'); return; }
   if (action === 'project-export-submission') { const id=actionButton.dataset.id; const submission=store.get().projectSubmissions?.[id]; if(!submission){toast('Save a submission before exporting.','info');return;} downloadFile(`quantcamp-${id}-submission.json`,JSON.stringify({projectId:id,...submission,milestones:store.get().projectProgress?.[id]||[]},null,2)); toast('Submission export prepared.'); return; }
   if (action === 'reference-copy') { await copyText(referenceItems[Number(actionButton.dataset.index)]?.formula || ''); return; }
-  if (action === 'tutor-starter') { const starter = tutorStarters[Number(actionButton.dataset.index)]; const field = document.getElementById('tutor-input'); if (starter && field) { field.value = starter[1]; field.focus(); } return; }
+  if (action === 'tutor-starter') { const starter = tutorStarters[Number(actionButton.dataset.index)]; const field = document.getElementById('tutor-input'); const mode = document.getElementById('tutor-mode'); if (starter && field) { field.value = starter[1]; if (mode) mode.value = starter[2] || 'explain'; field.focus(); } return; }
   if (action === 'tutor-clear') { store.clearTutorMessages(); renderCurrent(); toast('Tutor conversation cleared.'); return; }
   if (action === 'practice-random') { nextPractice(); return; }
   if (action === 'practice-select') { renderPracticeQuestion(actionButton.dataset.id); return; }
@@ -642,7 +1240,57 @@ document.addEventListener('click', event => {
   if(event.target.id==='exam-restart') startExam();
 });
 
-document.addEventListener('change', event => {
+document.addEventListener('change', async event => {
+  if (event.target.id === 'research-studio-file') {
+    const file = event.target.files?.[0]; if (!file) return;
+    try {
+      const dataset = await parseResearchFile(file);
+      if (!store.setResearchStudioDataset(dataset)) throw new Error('The imported dataset could not be saved. Reduce its size and try again.');
+      renderCurrent(); toast(`Imported ${dataset.name}: ${dataset.rows.length} rows × ${dataset.columns.length} columns.`);
+    } catch (error) { toast(error.message || 'Dataset import failed.', 'info'); event.target.value = ''; }
+    return;
+  }
+  if (event.target.id === 'research-studio-sample') {
+    const id = event.target.value;
+    if (id === '__uploaded__') return;
+    const sample = getDataset(id);
+    if (!sample) return;
+    const parsed = parseCSV(sample.csv);
+    const dataset = { id: sample.id, name: sample.name, fileName: sample.filename, source: 'QuantCamp synthetic sample', columns: parsed.columns, rows: parsed.rows, originalRows: parsed.rows.map(row => [...row]), cleaningLog: [] };
+    store.setResearchStudioDataset(dataset); renderCurrent(); return;
+  }
+  if (event.target.id === 'tutor-source-course') {
+    const state = store.get();
+    const lessons = getCoachLessonOptions(state, event.target.value);
+    const lessonId = lessons[0]?.id || '';
+    store.setTutorContextSelection({ courseId: event.target.value, lessonId });
+    renderCurrent();
+    return;
+  }
+  if (event.target.id === 'tutor-source-lesson') {
+    const selection = resolveCoachSelection(store.get(), { courseId: document.getElementById('tutor-source-course')?.value, lessonId: event.target.value });
+    store.setTutorContextSelection(selection);
+    renderCurrent();
+    return;
+  }
+  if (event.target.id === 'publication-citation-style') {
+    const projectId = parseRoute().params[0];
+    const result = store.setResearchProjectCitationStyle(projectId, event.target.value);
+    if (!result.success) toast(result.reason, 'info'); else { renderCurrent(); toast('Citation style updated.'); }
+    return;
+  }
+  if (event.target.id === 'publication-document-template') {
+    const projectId = parseRoute().params[0];
+    const result = store.setResearchProjectDocumentTemplate(projectId, event.target.value);
+    if (!result.success) toast(result.reason, 'info'); else { renderCurrent(); toast('Document template updated.'); }
+    return;
+  }
+  if (event.target.id === 'thesis-citation-style') {
+    const projectId = parseRoute().params[0];
+    const result = store.setResearchProjectCitationStyle(projectId, event.target.value);
+    if (!result.success) toast(result.reason, 'info');
+    return;
+  }
   if (event.target.id === 'checkpoint-pass-score') {
     const courseId = event.target.dataset.course;
     const value = Number(event.target.value);
@@ -660,6 +1308,14 @@ document.addEventListener('change', event => {
   if(event.target.matches('[data-project-step]')) store.setProjectStep(event.target.dataset.project,Number(event.target.dataset.projectStep),event.target.checked);
   if(event.target.id==='research-dataset'){const target=document.getElementById('dataset-explorer');if(target)target.innerHTML=datasetExplorerMarkup(event.target.value);}
   if(event.target.id==='research-asset'){const dataset=getDataset('market-prices');const rows=dataset.csv.trim().split(/\r?\n/).slice(1).map(line=>line.split(','));const prices=rows.map(row=>Number(row[dataset.columns.indexOf(event.target.value)]));const target=document.getElementById('return-risk-results');if(target)target.innerHTML=returnRiskMarkup(prices,event.target.value);const exportButton=document.querySelector('[data-action="research-export"]');if(exportButton)exportButton.dataset.asset=event.target.value;}
+  if (event.target.id === 'research-ttest-group') {
+    const dataset = activeResearchDataset(store.get());
+    const index = dataset.columns.indexOf(event.target.value);
+    const values = [...new Set(dataset.rows.map(row => String(row[index] ?? '')).filter(value => value !== ''))].slice(0, 20);
+    const groupA = document.getElementById('research-ttest-a'), groupB = document.getElementById('research-ttest-b');
+    if (groupA) groupA.innerHTML = values.map((value, i) => `<option value="${escapeHtml(value)}" ${i === 0 ? 'selected' : ''}>${escapeHtml(value)}</option>`).join('');
+    if (groupB) groupB.innerHTML = values.map((value, i) => `<option value="${escapeHtml(value)}" ${i === 1 ? 'selected' : ''}>${escapeHtml(value)}</option>`).join('');
+  }
   if(event.target.id==='reference-search'){const q=event.target.value.toLowerCase();document.querySelectorAll('.reference-item').forEach(el=>el.classList.toggle('hidden',!el.dataset.search.includes(q)));}
 });
 
@@ -683,6 +1339,19 @@ document.addEventListener('input', (event) => {
 });
 
 document.addEventListener('submit', (event) => {
+  if (event.target.id === 'publication-manual-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const volumeIssue = String(form.get('volumeIssue') || '').trim().match(/^([^()]+)?(?:\(([^)]+)\))?$/);
+    const referenceInput = {
+      title: form.get('title'), authors: form.get('authors'), year: form.get('year'), type: form.get('type'),
+      journal: form.get('journal'), volume: volumeIssue?.[1]?.trim() || '', issue: volumeIssue?.[2] || '',
+      pages: form.get('pages'), doi: form.get('doi'), url: form.get('url'), source: 'Manually entered'
+    };
+    const result = store.addResearchProjectReference(event.target.dataset.projectId, referenceInput);
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Manual reference added. Verify its details before citing.'); return;
+  }
   if (event.target.id === 'study-plan-form') {
     event.preventDefault();
     const result = studyPlanFormToPlan(event.target, store.get());
