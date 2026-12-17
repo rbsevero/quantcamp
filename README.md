@@ -2,6 +2,26 @@
 
 QuantCamp is a modular, browser-based quantitative finance learning platform. Phases 5–17 expand the course catalog with substantive mathematics, probability, statistics, stochastic modeling, derivatives pricing, financial risk, and systematic strategy research. The platform includes executable Python assessments, structured mock examinations, guided projects, and a course-authoring workflow.
 
+## Stage W — Accounts & Cloud Sync
+
+QuantCamp now includes optional account registration/sign-in and explicit cloud snapshots. Passwords are hashed with scrypt, sessions use HttpOnly cookies, authenticated writes require same-origin and CSRF checks, and cloud writes use revision-based conflict detection. Local learner data remains the working copy; uploading and downloading are deliberate user actions.
+
+See `docs/stage-w-accounts-cloud-sync.md` for deployment configuration, storage/security limits, and production-readiness requirements. This single-process file-backed implementation requires a persistent private server volume and is not intended for horizontal scaling or static-only hosting.
+
+## Stage X — Platform Administration & Learning Analytics
+
+Stage X adds a protected Admin Console for server-configured administrator accounts. Administrators can review aggregate metrics from learners' latest explicitly uploaded cloud snapshots, search read-only learner summaries, inspect the 90-course curriculum and lesson-linked question inventory, view an opt-in alias leaderboard, and save private course-note, knowledge-check, and coding-challenge drafts. Drafts are not published automatically and do not change the version-controlled curriculum or learner assessment bank.
+
+Administrator access is assigned by the server-only `QUANTCAMP_ADMIN_USER_IDS` environment variable, containing immutable account UUIDs. It must never be placed in browser code or committed to GitHub. Because Stage W does not yet verify email addresses, Stage X intentionally does not use email allowlists. Bootstrap the first administrator by creating the account, copying its UUID from the private `accounts.json` file, configuring the server environment variable, and restarting the service. The account store remains private and single-process.
+
+Analytics represent cloud snapshots only: a recent cloud sync is not a page visit or proof of active study, course completion counts are aggregated lesson IDs rather than historical events, and local-only activity is not visible. Learner records are read-only. The learner leaderboard includes only opted-in aliases and does not expose email or account IDs. See [`docs/stage-x-platform-administration-learning-analytics.md`](docs/stage-x-platform-administration-learning-analytics.md) for authorization, metrics, APIs, content drafts, privacy, migration, and deployment instructions.
+
+## Stage Y — Instructor Content Publishing Workflow
+
+Stage Y extends private Stage X instructor drafts with a controlled, two-person publication process. Administrators can submit drafts for review, a different administrator must approve or reject them, and approved course notes and four-choice knowledge checks can be published as immutable lesson supplements. Published material is served through a public lesson-content endpoint without exposing answer indexes or explanations; learner answers are checked on the server and limited to 30 submissions per account per minute. Successful checks enter the existing lesson-evidence pipeline. Published releases can be withdrawn with a required reason. Coding-challenge drafts remain unpublished until an isolated server-side code execution sandbox exists.
+
+Stage Y does not rewrite the static 90-course curriculum or replace its authored checks. It adds a versioned supplement layer in the private account database. Legacy Stage X drafts without author IDs are attributed to the first verified administrator who submits them for review. Administrative writes require the existing server-side administrator UUID allowlist, same-origin checks, and CSRF tokens. Keep the private data directory persistent and outside Git; the current file-backed database is single-process and is not designed for horizontally scaled deployments. See [`docs/stage-y-instructor-content-publishing.md`](docs/stage-y-instructor-content-publishing.md) for lifecycle transitions, routes, security, migration, and limitations.
+
 ## Existing platform at a glance (Phases 1–17)
 
 - 7 learning paths and 90 mapped courses are included in the catalog.
@@ -403,3 +423,114 @@ Crossref records are metadata matches, not endorsements or proof of peer review,
 The offline manuscript reviewer flags common wording patterns and is not a plagiarism detector, fact checker, or methodological certification. An optional AI writing review uses the existing Tutor server configuration (`OPENAI_API_KEY` and `OPENAI_MODEL`); it sends only the selected chapter passage and a short label, not the full dataset or entire project. AI output requires human review. Publication records and settings are added to each existing research-project record within `quantcamp.phase1.v1`; legacy Stage P projects receive default citation style/template values and an empty bibliography without losing prior content or learner progress. The optional Crossref contact email is documented in `.env.example` as `CROSSREF_MAILTO`.
 
 See [`docs/stage-q-research-intelligence-publication-center.md`](docs/stage-q-research-intelligence-publication-center.md) for routes, storage, API behavior, export details, limitations, and tests.
+
+## Stage R — Research Intelligence & Learning Integration
+
+Stage R connects each saved Thesis Studio project to the authored QuantCamp curriculum. A bounded lexical index matches project concepts and saved reference titles/notes to real lesson text; learners can confirm up to 30 research-to-lesson links, with access respecting existing lesson prerequisites. A seven-path rule-based methodology advisor presents candidate methods, assumptions, diagnostics, alternatives, and relevant lessons. Project-specific oral-defense questions use the saved study fields and attached numerical outputs; learner notes and self-assessments are persisted without automatic grading. A 19-item research-project completeness checklist checks the presence of key sections, references, data links, and attached analyses.
+
+Stage R adds a `stageR` object inside each existing research project under the unchanged `quantcamp.phase1.v1` storage key. Legacy projects receive defaults without replacing their existing content, datasets, analyses, references, or learner progress. Markdown and LaTeX exports include the saved Stage R outputs, and JSON manifests preserve the complete project record. The previous manifest `stage` field is kept for Stage P compatibility; `latestStage` identifies Stage R.
+
+The lesson mapper uses lexical overlap rather than semantic embeddings; methodology recommendations are decision aids rather than method-selection verdicts; defense responses are learner self-assessments rather than auto-graded answers; and the completeness score does not certify research quality or thesis readiness. See [`docs/stage-r-research-intelligence-learning-integration.md`](docs/stage-r-research-intelligence-learning-integration.md) for routes, scoring, safeguards, persistence, exports, and validation details.
+
+## Stage S — Personalized Research & Career Pathways
+
+Stage S adds a Career Pathways workspace for six quantitative roles. It calculates transparent competency indicators from lesson-linked performance evidence, keeps self-ratings distinct from measured evidence, and reports evidence coverage separately from the weighted role index. Its development roadmap links to existing learning paths and respects current lesson unlocks.
+
+The workspace also builds a local portfolio from actual saved guided-project submissions/milestones, verified research-analysis attachments, and fully completed courses. Role-specific interview prompts support saved practice answers and learner confidence ratings. Career profiles can be exported as JSON or Markdown.
+
+The competency index is a learning diagnostic, not a hiring probability or professional credential. Read `docs/stage-s-personalized-research-career-pathways.md` for the evidence model, portfolio eligibility rules, migration behavior, and limitations.
+
+## Stage T — Professional Development & Employment Preparation
+
+Stage T adds the Career Launchpad. Learners can maintain an evidence-conscious resume profile, attach HTTPS repository/demo links to already eligible portfolio work, complete role-specific timed technical assessments (including browser-side Python coding items), solve quantitative case studies, and track job applications. The workspace builds on Stage S career roles and portfolio eligibility; it does not invent credentials or employment history. Resume exports are Markdown and printable HTML, and professional-development data is persisted additively under the existing `quantcamp.phase1.v1` state structure. See [`docs/stage-t-professional-development-employment-preparation.md`](docs/stage-t-professional-development-employment-preparation.md) for formulas, persistence behavior, and limitations.
+
+## Stage U — Interview Academy & Professional Portfolio
+
+Stage U adds the Interview Academy to the existing Career Launchpad. Learners can run role-aligned mock interviews, practice a 20-question technical bank, solve four executable Python challenges, complete three structured quantitative case projects, export a standalone portfolio website from eligible featured work, and compare saved resume/portfolio evidence against pasted job requirements. Interview readiness displays separate technical, coding, communication, and case-analysis evidence domains; free-text interview answers and case submissions are self-assessed and are not automatically graded. See [`docs/stage-u-interview-academy.md`](docs/stage-u-interview-academy.md) for scoring, persistence, and limitations.
+
+Stage U continues to use the existing `quantcamp.phase1.v1` localStorage key. No new runtime dependencies or separate storage keys are required. Its Python exercises use the existing browser-side Pyodide runtime. Their validation code is part of the client-side application and is not tamper-proof or proctored.
+
+### GitHub-ready release
+
+The Stage U release ZIP is a complete source snapshot containing the cumulative application through Stage U, curriculum data, tests, scripts, documentation, `.env.example`, and a GitHub Actions workflow. It intentionally excludes `.env`, `.git`, and `node_modules`.
+
+To place it in a GitHub repository:
+
+1. Download and extract the ZIP on your computer.
+2. Create a new GitHub repository.
+3. Upload the **contents of the extracted folder** to the repository root (do not upload only the ZIP as a file).
+4. Commit and push. The included `.github/workflows/ci.yml` runs Node tests, course validation, and both CPython reference-solution checks on pushes and pull requests.
+5. Keep real API keys in the hosting provider's secret/environment settings. Never commit `.env`.
+
+For the full Node server features (`/api/status` and optional `/api/tutor`), deploy as a Node.js web service rather than GitHub Pages alone. GitHub Pages can host static assets only and will not run `server.mjs`.
+
+Release validation commands:
+
+```bash
+npm test
+npm run validate:courses
+npm run test:python-stage-d
+npm run test:python-stage-u
+```
+
+## Stage V · Offline App Shell & Data Portability
+
+Stage V makes the cumulative QuantCamp application installable as a Progressive Web App and adds the Data & Offline Center. Learners can export an integrity-checked full backup, preview and restore Stage V backups, import older raw Stage A–U JSON exports with a legacy warning, inspect browser storage usage, and request persistent storage where supported.
+
+- The existing `quantcamp.phase1.v1` localStorage key is retained.
+- Stage V backups use a versioned JSON envelope and a SHA-256 checksum over canonicalized learner state.
+- Restore is replace-only and requires explicit confirmation. A failed validation or storage write does not replace the existing in-memory state.
+- Backup imports are limited to 8 MB; normalized restore state is conservatively capped at 2.2 million JavaScript characters to leave room under typical UTF-16 localStorage quotas. Browser quotas vary, so the actual storage write is still checked.
+- The offline service worker caches the app shell and same-origin static resources, excludes `/api/` and cross-origin requests, and caps runtime cache entries at 240 while protecting core shell assets.
+- The offline cache is not a learner-data backup. Download backups and keep them outside the browser.
+- At the Stage V release, the application remained local-first and did not yet have authentication or cloud synchronization. Stage W subsequently added optional accounts and explicit cloud snapshots; Stage X added the protected administration console.
+
+Run `npm run validate:pwa` to validate manifest, icon, offline fallback, and service-worker assets. See `docs/stage-v-offline-data-portability.md` for backup format, restore behavior, offline limitations, and security notes.
+
+## Stage X · Platform Administration & Learning Analytics
+
+Stage X completes the initial multi-learner administration foundation. It adds an Admin Console protected by the server-side `QUANTCAMP_ADMIN_USER_IDS` immutable UUID allowlist, administrator-only overview and learner-summary APIs, cloud-snapshot analytics, course and assessment inventory, private instructor content drafts, and an opt-in alias leaderboard. The account repository adds an `adminDrafts` field additively; existing Stage W account files are migrated in memory without changing their schema version or removing users, sessions, password hashes, or sync snapshots. The browser learner state continues to use `quantcamp.phase1.v1`, with private defaults for leaderboard participation.
+
+Analytics are not event telemetry: they summarize the latest learner snapshot explicitly uploaded to the cloud. Administrator learner rows are read-only; content drafts remain private drafts and require review, source-code changes, validation, and deployment before publication. Admin authorization never relies on an email address or a browser-supplied role flag. The first administrator is bootstrapped by copying the account UUID from the private account database into the hosting provider's environment configuration. See [`docs/stage-x-platform-administration-learning-analytics.md`](docs/stage-x-platform-administration-learning-analytics.md) for operational detail and limitations.
+
+### Current cumulative GitHub-ready release
+
+The Stage Y ZIP contains the complete application through Stage Y, including all earlier curriculum, learner, research, career, portability, account, administration, and reviewed lesson-supplement features. Extract the archive and upload its **contents** to the repository root. Keep `.env`, private account data, uploaded learner backups, and provider secrets out of Git. Deploy the full application as a Node.js service; GitHub Pages cannot execute `server.mjs`.
+
+The CI workflow runs `npm test`, course validation, the Stage D and Stage U Python reference checks, and PWA validation.
+
+## Stage Z · Advanced Course Authoring & Assessment Studio
+
+Stage Z expands the reviewed instructor-supplement workflow with structured lesson blueprints (objectives, advisory same-course prerequisite links, and section-based explanations), numerical assessments with server-side tolerance checking, and rubric-based written prompts. The administrator authoring interface now supports type-specific fields, a safe learner preview, release version history, and revision/rollback drafts. Revisions and rollbacks are new immutable releases after independent review; historical releases are not mutated. Publishing a new version supersedes the previous active release in that series while preserving history.
+
+The learner lesson view renders approved supplements alongside the existing core lesson. MCQ and numerical answers are validated on the server; private answer keys and numerical tolerances are omitted from public lesson payloads. Correct numerical and MCQ answers contribute to the existing lesson-check evidence pipeline. Written responses are bounded and stored locally in the existing `quantcamp.phase1.v1` learner state; they are self-review only, not submitted to instructors, graded, or used as mastery evidence. Recommended prerequisite links are advisory and do not modify the core course unlocking rules. Coding-challenge drafts remain unpublished until a secure isolated server-side execution sandbox is available. See [`docs/stage-z-advanced-course-authoring-assessment-studio.md`](docs/stage-z-advanced-course-authoring-assessment-studio.md) for authoring formats, validation, privacy boundaries, release lifecycle, persistence, routes, and limitations.
+
+The current cumulative GitHub-ready release includes the complete application through Stage Z, all curriculum modules under `src/data`, tests, scripts, documentation, `.env.example`, and GitHub Actions. It excludes `.env`, `.git`, `node_modules`, private account databases, and learner backups. Extract the ZIP and upload its contents to the GitHub repository root. Deploy the complete application as a Node.js service; GitHub Pages cannot execute `server.mjs`.
+
+### Current cumulative GitHub-ready release
+
+The Stage Z release ZIP contains the complete application through Stage Z, including the full curriculum under `src/data`, all previous stage modules, tests, validation scripts, documentation, `.env.example`, and GitHub Actions workflow. It excludes `.env`, `.git`, `node_modules`, private account databases, and learner backups. Extract the archive and upload its **contents** to the repository root. Keep deployment secrets and private account storage outside GitHub. The complete application requires Node.js hosting because `server.mjs` provides accounts, cloud sync, administrator review, and learner assessment endpoints; GitHub Pages alone cannot run these server routes.
+
+Release validation commands:
+
+```bash
+npm test
+npm run validate:courses
+npm run test:python-stage-d
+npm run test:python-stage-u
+npm run validate:pwa
+```
+
+## Stage AA · Interactive Course Delivery & Instructor Classroom
+
+Stage AA adds an authenticated classroom workflow on top of Stage W accounts and the Stage X immutable administrator allowlist. After registering an account, add its UUID to `QUANTCAMP_INSTRUCTOR_USER_IDS` in the Node hosting environment to grant instructor access. Administrators in `QUANTCAMP_ADMIN_USER_IDS` also have instructor capability. Access is based on immutable server-side account IDs, never email addresses or learner-controlled profile fields.
+
+Authorized instructors can create course-linked classrooms, share a generated ten-character join code, post announcements, create written assignments, inspect submissions, and manually grade with bounded scores and feedback. Learners can join a classroom, read announcements and assignment rubrics, submit a text response, update it while it is ungraded, and view returned grades. Late submissions are accepted and marked late. A grade locks further learner edits, and regrading is recorded in a bounded history.
+
+Stage AA adds `classrooms`, `classroomMembers`, `classroomAnnouncements`, `classroomAssignments`, and `classroomSubmissions` to the existing private version-1 account database through additive defaults. Existing account records and the local `quantcamp.phase1.v1` learner state are preserved. Join codes are returned once at creation and stored as SHA-256 digests. Mutating endpoints require the existing account session, same-origin validation, and CSRF token; join-code attempts have an additional per-IP rate limit. Learners cannot inspect another learner's response, and instructors can manage only classrooms they own. Administrators inspecting another classroom are read-only observers.
+
+Assignment work is text-only and manually graded. It does not change QuantCamp XP, course mastery, lesson completion, or exam history. Email/push notifications, file attachments, co-instructors, class archival, and automatic grading are not part of this release. The file-backed JSON account database remains a single-process design and should not be shared between multiple Node replicas. See [`docs/stage-aa-interactive-course-delivery-instructor-classroom.md`](docs/stage-aa-interactive-course-delivery-instructor-classroom.md) for routes, permissions, data migration, and operational limits.
+
+Set `QUANTCAMP_INSTRUCTOR_USER_IDS` in the deployment environment after obtaining instructor account UUIDs from the private account database. Keep `.env`, private account data, and learner backups outside GitHub. The complete application requires Node.js hosting; GitHub Pages cannot execute `server.mjs`.
+
+The current cumulative GitHub-ready release is Stage AA and includes the complete application and all curriculum data through Stage AA, tests, scripts, documentation, `.env.example`, and GitHub Actions. It excludes `.env`, `.git`, `node_modules`, private account databases, and learner backups. Extract the ZIP and upload the contents of the folder to the repository root.

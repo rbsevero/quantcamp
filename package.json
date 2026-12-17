@@ -8,6 +8,8 @@
     "serve:static": "python3 -m http.server 8000",
     "test": "node --test",
     "validate:courses": "node scripts/validate-courses.mjs",
-    "test:python-stage-d": "node scripts/run-stage-d-python.mjs"
+    "test:python-stage-d": "node scripts/run-stage-d-python.mjs",
+    "test:python-stage-u": "node scripts/run-stage-u-python.mjs",
+    "validate:pwa": "node scripts/validate-pwa.mjs"
   }
 }
