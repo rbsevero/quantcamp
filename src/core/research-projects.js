@@ -217,7 +217,7 @@ export function buildThesisMarkdown(project) {
   }).join('\n\n');
   const bibliography = buildBibliography(project, project.citationStyle || 'APA7');
   const referencesMarkdown = bibliography.length ? bibliography.map(item => `${item.index + 1}. ${item.citation}`).join('\n') : '_No structured references have been added._';
-  return `# ${project.title}\n\n**Citation style:** ${project.citationStyle || 'APA7'}  \n**Document template:** ${project.documentTemplate || 'APA7_STUDENT'}  \n**Status:** ${project.status || 'Draft'}  \n**Created:** ${project.createdAt || 'Unknown'}  \n**Last updated:** ${project.updatedAt || 'Unknown'}\n\n## Abstract\n\n${md(project.abstract)}\n\n# Chapter 1 — Introduction\n\n## Background of the Study\n\n${md(project.background)}\n\n## Statement of the Problem\n\n${md(project.problemStatement)}\n\n## Research Question\n\n${md(project.researchQuestion)}\n\n## Research Objectives\n\n${mdList(project.objectives)}\n\n## Hypotheses\n\n**Null hypothesis:** ${md(project.nullHypothesis)}\n\n**Alternative hypothesis:** ${md(project.alternativeHypothesis)}\n\n## Scope and Delimitations\n\n${md(project.scope)}\n\n# Chapter 2 — Review of Related Literature\n\n## Synthesis of Literature\n\n${md(project.literatureSynthesis)}\n\n## Sources supplied by the researcher\n\n${mdList(project.literatureSources)}\n\n> Source entries are researcher-supplied and have not been independently verified by QuantCamp.\n\n## Structured bibliography\n\n${referencesMarkdown}\n\nBibliographic metadata retrieved from Crossref is attributed to Crossref but still requires checking against the publisher or original work. Manually entered records are not verified.\n\n# Chapter 3 — Research Methodology\n\n## Research Design\n\n${md(project.researchDesign)}\n\n## Data and Sample\n\nDataset: **${project.dataset?.name || 'Not recorded'}**  \nRows: ${project.dataset?.rows ?? '—'}  \nColumns: ${project.dataset?.columns ?? '—'}  \nSource: ${project.dataset?.source || 'Unknown'}  \nFingerprint (FNV-1a, non-cryptographic): \`${project.dataset?.fingerprint || '—'}\`\n\n${md(project.dataDescription)}\n\n## Variables and Operational Definitions\n\n${md(project.variables)}\n\n## Statistical Analysis Plan\n\n${md(project.analysisPlan)}\n\n# Chapter 4 — Results and Discussion\n\n## Researcher Discussion\n\n${md(project.resultsDiscussion)}\n\n## Saved QuantCamp Analyses\n\n${analyses || '_No analyses have been attached._'}\n\n# Chapter 5 — Conclusion and Recommendations\n\n## Conclusion\n\n${md(project.conclusion)}\n\n## Recommendations\n\n${md(project.recommendations)}\n\n## Limitations\n\n${md(project.limitations)}\n\n---\n\n## Reproducibility and interpretation notes\n\n- Attached numerical outputs are snapshots of saved QuantCamp analysis results.\n- Dataset checksum is an accidental-change detector, not a cryptographic proof of integrity.\n- A project includes an embedded CSV snapshot only when the dataset is within the local snapshot size limit.\n- Automatic interpretations summarize stored metrics; they are not AI-generated, causal conclusions, or a substitute for researcher review.\n- Literature references and source details are user-entered and have not been verified.\n`;
+  return `# ${project.title}\n\n**Citation style:** ${project.citationStyle || 'APA7'}  \n**Document template:** ${project.documentTemplate || 'APA7_STUDENT'}  \n**Status:** ${project.status || 'Draft'}  \n**Created:** ${project.createdAt || 'Unknown'}  \n**Last updated:** ${project.updatedAt || 'Unknown'}\n\n## Abstract\n\n${md(project.abstract)}\n\n# Chapter 1 — Introduction\n\n## Background of the Study\n\n${md(project.background)}\n\n## Statement of the Problem\n\n${md(project.problemStatement)}\n\n## Research Question\n\n${md(project.researchQuestion)}\n\n## Research Objectives\n\n${mdList(project.objectives)}\n\n## Hypotheses\n\n**Null hypothesis:** ${md(project.nullHypothesis)}\n\n**Alternative hypothesis:** ${md(project.alternativeHypothesis)}\n\n## Scope and Delimitations\n\n${md(project.scope)}\n\n# Chapter 2 — Review of Related Literature\n\n## Synthesis of Literature\n\n${md(project.literatureSynthesis)}\n\n## Sources supplied by the researcher\n\n${mdList(project.literatureSources)}\n\n> Source entries are researcher-supplied and have not been independently verified by QuantCamp.\n\n## Structured bibliography\n\n${referencesMarkdown}\n\nBibliographic metadata retrieved from Crossref is attributed to Crossref but still requires checking against the publisher or original work. Manually entered records are not verified.\n\n# Chapter 3 — Research Methodology\n\n## Research Design\n\n${md(project.researchDesign)}\n\n## Data and Sample\n\nDataset: **${project.dataset?.name || 'Not recorded'}**  \nRows: ${project.dataset?.rows ?? '—'}  \nColumns: ${project.dataset?.columns ?? '—'}  \nSource: ${project.dataset?.source || 'Unknown'}  \nFingerprint (FNV-1a, non-cryptographic): \`${project.dataset?.fingerprint || '—'}\`\n\n${md(project.dataDescription)}\n\n## Variables and Operational Definitions\n\n${md(project.variables)}\n\n## Statistical Analysis Plan\n\n${md(project.analysisPlan)}\n\n# Chapter 4 — Results and Discussion\n\n## Researcher Discussion\n\n${md(project.resultsDiscussion)}\n\n## Saved QuantCamp Analyses\n\n${analyses || '_No analyses have been attached._'}\n\n# Chapter 5 — Conclusion and Recommendations\n\n## Conclusion\n\n${md(project.conclusion)}\n\n## Recommendations\n\n${md(project.recommendations)}\n\n## Limitations\n\n${md(project.limitations)}\n\n---\n\n## Reproducibility and interpretation notes\n\n- Attached numerical outputs are snapshots of saved QuantCamp analysis results.\n- Dataset checksum is an accidental-change detector, not a cryptographic proof of integrity.\n- A project includes an embedded CSV snapshot only when the dataset is within the local snapshot size limit.\n- Automatic interpretations summarize stored metrics; they are not AI-generated, causal conclusions, or a substitute for researcher review.\n- Literature references and source details are user-entered and have not been verified.\n\n## Stage R · Research Intelligence & Learning Integration\n\n### Confirmed QuantCamp lesson connections\n${(project.stageR?.lessonMappings || []).map(item => `- ${item.courseId} / ${item.lessonId}${item.referenceId ? ` · reference ${item.referenceId}` : ''}${item.note ? ` · ${item.note}` : ''}`).join('\n') || '_No lesson connections saved._'}\n\n### Methodology decision aid\n${project.stageR?.methodologyPlan ? `- Candidate: ${project.stageR.methodologyPlan.primary || 'Not recorded'}\n- Rationale: ${project.stageR.methodologyPlan.rationale || 'Not recorded'}\n- Assumptions: ${(project.stageR.methodologyPlan.assumptions || []).join('; ')}\n- Diagnostics: ${(project.stageR.methodologyPlan.diagnostics || []).join('; ')}` : '_No methodology guidance saved._'}\n\n### Research defense practice\n${(project.stageR?.defenseResponses || []).filter(item => item.answer?.trim()).map(item => `- ${item.questionId}: self-assessment ${item.selfAssessment}; response saved (${item.answer.length} characters).`).join('\n') || '_No defense responses saved._'}\n\n### Project completeness checklist\n${project.stageR?.qualityReport ? `- Completeness score: ${project.stageR.qualityReport.score}% (${project.stageR.qualityReport.completed} complete, ${project.stageR.qualityReport.review} review, ${project.stageR.qualityReport.missing} missing).` : '_No saved checklist report._'}\n\nStage R matching uses lexical overlap with authored lesson text; it is a discovery aid, not a semantic assessment of literature relevance. Methodology guidance is a decision aid, not a statistical-method verdict. The completeness score measures the presence of project components and does not certify validity, originality, or academic readiness.\n`;
 }
 
 function latexEscape(value) {
@@ -235,13 +235,74 @@ export function buildThesisLatex(project) {
   const documentClass = template === 'IEEE_CONFERENCE' ? '\\documentclass[10pt,twocolumn]{article}' : '\\documentclass[12pt]{article}';
   const margin = template === 'IEEE_CONFERENCE' ? '0.75in' : '1in';
   const spacing = template === 'APA7_STUDENT' ? '\\doublespacing' : template === 'HARVARD_DISSERTATION' ? '\\onehalfspacing' : '';
-  return `${documentClass}\n\\usepackage[margin=${margin}]{geometry}\n\\usepackage[T1]{fontenc}\n\\usepackage{hyperref}\n\\usepackage{enumitem}\n\\usepackage{setspace}\n${spacing}\n\n\\title{${latexEscape(project.title)}}\n\\author{Researcher}\n\\date{\\today}\n\\begin{document}\n\\maketitle\n${latexSection('Abstract', project.abstract)}\n\\section{Chapter 1: Introduction}\n${latexSection('Background of the Study', project.background)}\n${latexSection('Statement of the Problem', project.problemStatement)}\n${latexSection('Research Question', project.researchQuestion)}\n${latexSection('Research Objectives', project.objectives)}\n${latexSection('Null Hypothesis', project.nullHypothesis)}\n${latexSection('Alternative Hypothesis', project.alternativeHypothesis)}\n${latexSection('Scope and Delimitations', project.scope)}\n\\section{Chapter 2: Review of Related Literature}\n${latexSection('Synthesis of Literature', project.literatureSynthesis)}\n${latexSection('Researcher-Supplied Sources', project.literatureSources)}\n\\section*{Structured Bibliography (${latexEscape(project.citationStyle || 'APA7')})}\n\\begin{enumerate}\n${bibliographyLatex}\n\\end{enumerate}\n\\section{Chapter 3: Research Methodology}\n${latexSection('Research Design', project.researchDesign)}\n${latexSection('Data Description', `${project.dataset?.name || 'Not recorded'}; ${project.dataset?.rows ?? '—'} rows; ${project.dataset?.columns ?? '—'} columns; fingerprint ${project.dataset?.fingerprint || '—'}. ${project.dataDescription || ''}`)}\n${latexSection('Variables and Operational Definitions', project.variables)}\n${latexSection('Statistical Analysis Plan', project.analysisPlan)}\n\\section{Chapter 4: Results and Discussion}\n${latexSection('Researcher Discussion', project.resultsDiscussion)}\n${analyses || 'No analyses attached.'}\n\\section{Chapter 5: Conclusion and Recommendations}\n${latexSection('Conclusion', project.conclusion)}\n${latexSection('Recommendations', project.recommendations)}\n${latexSection('Limitations', project.limitations)}\n\\section*{Reproducibility Note}\nAutomatic interpretations summarize saved statistics and require researcher review. Crossref metadata records preserve retrieval provenance but do not establish source quality, relevance, peer-review status, or bibliographic accuracy; manually entered records are unverified. The dataset fingerprint is non-cryptographic.\n\\end{document}\n`;
+  const stageRLinks = (project.stageR?.lessonMappings || []).map(item => `\\item ${latexEscape(`${item.courseId} / ${item.lessonId}${item.referenceId ? ` · reference ${item.referenceId}` : ''}${item.note ? ` · ${item.note}` : ''}`)}`).join('\n') || '\\item No lesson connections saved.';
+  const stageRMethod = project.stageR?.methodologyPlan
+    ? latexSection('Methodology Decision Aid', `${project.stageR.methodologyPlan.primary || ''}. ${project.stageR.methodologyPlan.rationale || ''} Assumptions: ${(project.stageR.methodologyPlan.assumptions || []).join('; ')}. Diagnostics: ${(project.stageR.methodologyPlan.diagnostics || []).join('; ')}.`)
+    : latexSection('Methodology Decision Aid', 'No methodology guidance saved.');
+  const stageRDefense = (project.stageR?.defenseResponses || []).filter(item => item.answer?.trim()).map(item => `${item.questionId}: ${item.selfAssessment} self-assessment; response saved (${item.answer.length} characters).`).join('\n') || 'No defense responses saved.';
+  const stageRQuality = project.stageR?.qualityReport
+    ? `Completeness score ${project.stageR.qualityReport.score} percent; ${project.stageR.qualityReport.completed} complete; ${project.stageR.qualityReport.review} review; ${project.stageR.qualityReport.missing} missing. This is a completeness indicator, not a quality certification.`
+    : 'No saved checklist report.';
+
+  return `${documentClass}
+\\usepackage[margin=${margin}]{geometry}
+\\usepackage[T1]{fontenc}
+\\usepackage{hyperref}
+\\usepackage{enumitem}
+\\usepackage{setspace}
+${spacing}
+
+\\title{${latexEscape(project.title)}}
+\\author{Researcher}
+\\date{\\today}
+\\begin{document}
+\\maketitle
+${latexSection('Abstract', project.abstract)}
+\\section{Chapter 1: Introduction}
+${latexSection('Background of the Study', project.background)}
+${latexSection('Statement of the Problem', project.problemStatement)}
+${latexSection('Research Question', project.researchQuestion)}
+${latexSection('Research Objectives', project.objectives)}
+${latexSection('Null Hypothesis', project.nullHypothesis)}
+${latexSection('Alternative Hypothesis', project.alternativeHypothesis)}
+${latexSection('Scope and Delimitations', project.scope)}
+\\section{Chapter 2: Review of Related Literature}
+${latexSection('Synthesis of Literature', project.literatureSynthesis)}
+${latexSection('Researcher-Supplied Sources', project.literatureSources)}
+\\section*{Structured Bibliography (${latexEscape(project.citationStyle || 'APA7')})}
+\\begin{enumerate}
+${bibliographyLatex}
+\\end{enumerate}
+\\section{Chapter 3: Research Methodology}
+${latexSection('Research Design', project.researchDesign)}
+${latexSection('Data Description', `${project.dataset?.name || 'Not recorded'}; ${project.dataset?.rows ?? '—'} rows; ${project.dataset?.columns ?? '—'} columns; fingerprint ${project.dataset?.fingerprint || '—'}. ${project.dataDescription || ''}`)}
+${latexSection('Variables and Operational Definitions', project.variables)}
+${latexSection('Statistical Analysis Plan', project.analysisPlan)}
+\\section{Chapter 4: Results and Discussion}
+${latexSection('Researcher Discussion', project.resultsDiscussion)}
+${analyses || 'No analyses attached.'}
+\\section{Chapter 5: Conclusion and Recommendations}
+${latexSection('Conclusion', project.conclusion)}
+${latexSection('Recommendations', project.recommendations)}
+${latexSection('Limitations', project.limitations)}
+\\section*{Reproducibility Note}
+Automatic interpretations summarize saved statistics and require researcher review. Crossref metadata records preserve retrieval provenance but do not establish source quality, relevance, peer-review status, or bibliographic accuracy; manually entered records are unverified. The dataset fingerprint is non-cryptographic.
+\\section{Stage R: Research Intelligence and Learning Integration}
+\\subsection{Confirmed Lesson Connections}
+\\begin{itemize}
+${stageRLinks}
+\\end{itemize}
+${stageRMethod}
+${latexSection('Research Defense Practice', stageRDefense)}
+${latexSection('Project Completeness Checklist', stageRQuality)}
+\\end{document}
+`;
 }
 
 export function buildResearchProjectManifest(project) {
   if (!project) throw new Error('Research project not found.');
   return {
-    application: 'QuantCamp', stage: 'P · Research Project & Thesis Studio', schemaVersion: 1,
+    application: 'QuantCamp', stage: 'P · Research Project & Thesis Studio', latestStage: 'Stage R · Research Intelligence & Learning Integration', schemaVersion: 1,
     exportedAt: nowIso(), project: structuredClone(project),
     interpretationMethod: 'Deterministic templates based on saved result fields; not AI-generated or causally interpretive.',
     checksumMethod: 'FNV-1a 32-bit, intended only to detect accidental dataset changes; not cryptographic.',

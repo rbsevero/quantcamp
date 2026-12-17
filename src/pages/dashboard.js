@@ -7,6 +7,7 @@ import { achievementCatalog } from '../core/store.js';
 import { buildLearningRecommendations, courseProgression, getCheckpointStatus, getLessonMastery, getMasterySummary, getReviewQueue, identifyWeakAreas, localDateKey } from '../core/learning-progression.js';
 import { getStudyPlanStats } from '../core/study-planner.js';
 import { buildExamReadiness, adaptivePracticeStats } from '../core/adaptive-practice.js';
+import { buildCareerCompetencyProfile, buildCareerPortfolio } from '../core/career-development.js';
 
 function progressFor(course) {
   if (!course?.lessons?.length) return 0;
@@ -147,6 +148,15 @@ function renderAdaptiveLearning(state) {
   </section>`;
 }
 
+
+function renderCareerOverview(state) {
+  const competency = buildCareerCompetencyProfile(state);
+  const portfolio = buildCareerPortfolio(state);
+  const score = competency.readinessScore === null ? '—' : `${competency.readinessScore}/100`;
+  const nextGap = competency.skillGaps[0] || competency.evidenceGaps[0];
+  return `<section class="career-dashboard-card"><div class="career-dashboard-copy"><div class="eyebrow">CAREER DEVELOPMENT</div><h2>${esc(competency.role.label)}</h2><p>${esc(competency.readinessScore === null ? 'Build your competency profile with linked lesson checks and practical exercises.' : `${competency.measuredDomains} of ${competency.totalDomains} required skills have performance evidence.`)}</p>${nextGap ? `<small>Next focus: ${esc(nextGap.label)} · ${esc(nextGap.evidenceStatus === 'measured' ? `${nextGap.score}% evidence score` : 'more evidence needed')}</small>` : ''}</div><div class="career-dashboard-kpis"><strong>${score}</strong><span>Evidence index</span><strong>${portfolio.featuredCount}</strong><span>Featured portfolio items</span></div><a class="button button-primary button-small" href="#/career">Open career pathways →</a></section>`;
+}
+
 export function dashboardPage() {
   const state = store.get();
   const profile = state.profile;
@@ -198,6 +208,7 @@ export function dashboardPage() {
     ${renderGamificationPanel(state)}
     ${renderStudyPlanOverview(state)}
     ${renderAdaptiveLearning(state)}
+    ${renderCareerOverview(state)}
     <section class="qc-map-section">
       <div class="qc-map-toolbar"><div><span class="qc-map-eyebrow">YOUR LEARNING ADVENTURE</span><h2>Learning path</h2><p>Follow the trail, one concept at a time.</p></div><label class="qc-path-picker"><span>PATHWAY</span><select id="qc-path-select">${pathOptions}</select></label></div>
       ${pathMap}

@@ -31,6 +31,26 @@ import { parseCSV, parseResearchFile, cleanDataset, runOLS, runKNNRegression, ru
 import { runOLSWithDiagnostics, forwardAICSelection, runRandomForestRegression, runGradientBoostingRegression, runExponentialSmoothing, oneWayANOVA, chiSquareIndependence, buildStageOReport } from './core/research-advanced.js';
 import { thesisStudioPage } from './pages/thesis-studio.js';
 import { publicationCenterPage, publicationSearchResultsMarkup, publicationWritingReviewMarkup } from './pages/publication-center.js';
+import { researchIntelligencePage } from './pages/research-intelligence.js';
+import { careerStudioPage } from './pages/career-studio.js';
+import { employmentStudioPage } from './pages/employment-studio.js';
+import { careerAcademyPage } from './pages/interview-academy.js';
+import { dataCenterPage } from './pages/data-center.js';
+import { accountPage } from './pages/account.js';
+import { adminPage, adminWorkspaceMarkup, leaderboardPage } from './pages/admin.js';
+import { classroomPage } from './pages/classroom.js';
+import { loadClassrooms, loadClassroom, createClassroom, joinClassroom, postClassroomAnnouncement, createClassroomAssignment, submitClassroomAssignment, gradeClassroomSubmission } from './core/classroom-client.js';
+import { loadAdminWorkspace, saveAdminContentDraft, removeAdminContentDraft, submitAdminContentDraft, reviewAdminContentDraft, publishAdminContentDraft, withdrawAdminContentRelease, createAdminReleaseRevision, loadLearnerLeaderboard } from './core/admin-client.js';
+import { buildAuthoringDraft, authoringPreviewMarkup } from './core/course-authoring.js';
+import { loadPublishedLessonContent, submitPublishedKnowledgeCheck } from './core/published-content.js';
+import { publishedLessonContentMarkup } from './pages/published-content.js';
+import { getCloudAccountSnapshot, refreshCloudAccount, registerCloudAccount, loginCloudAccount, logoutCloudAccount, refreshCloudSyncState, uploadLearnerStateToCloud, getCloudLearnerState } from './core/cloud-account.js';
+import { createBackupEnvelope, validateBackupInput, formatStorageBytes, getLocalStorageDiagnostics } from './core/data-portability.js';
+import { registerOfflineWorker, updateConnectionIndicator, getBrowserStorageEstimate } from './core/platform.js';
+import { buildTimedAssessment, getAssessmentRemainingSeconds, gradeTechnicalAnswer, getCaseStudies, gradeCaseStudyAnswer, buildResumeMarkdown, buildResumeHtml, buildPortfolioMarkdown } from './core/professional-development.js';
+import { buildCareerExport, buildCareerProfileMarkdown } from './core/career-development.js';
+import { buildMockInterview, getMockInterviewRemainingSeconds, PYTHON_CHALLENGES, matchResumeToJobDescription, buildPortfolioWebsiteHtml, buildJobMatchMarkdown } from './core/career-academy.js';
+import { recommendResearchMethodology, assessResearchProjectQuality } from './core/research-intelligence.js';
 import { createResearchProjectRecord, datasetFingerprint, buildThesisMarkdown, buildThesisLatex, buildResearchProjectManifest } from './core/research-projects.js';
 import { normalizeReference, formatInTextCitation, buildBibTeX, buildRIS, analyzeAcademicDraft } from './core/publication-center.js';
 import { buildLearningCoachContext, getCoachLessonOptions, resolveCoachSelection } from './core/learning-coach.js';
@@ -39,6 +59,13 @@ import { validateInteractiveExercise } from './core/lesson-engine.js';
 
 const root = document.getElementById('app');
 let activeLiteratureResults = [];
+let employmentTimer = null;
+let academyTimer = null;
+let pendingBackupRestore = null;
+let deferredInstallPrompt = null;
+let adminDraftCache = [];
+let adminReleaseCache = [];
+let adminWorkspaceState = null;
 
 function toast(message, type = 'success') {
   const region = document.getElementById('toast-region');
@@ -255,6 +282,176 @@ function runFinanceLabAction(action) {
   }
 }
 
+function setupEmploymentTimer() {
+  if (employmentTimer) { clearInterval(employmentTimer); employmentTimer = null; }
+  const session = store.get().professionalDevelopment?.activeTimedAssessment;
+  const timer = document.getElementById('employment-timer');
+  if (!session || !timer) return;
+  const tick = () => {
+    const remaining = getAssessmentRemainingSeconds(session);
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+    if (timer.isConnected) timer.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    if (remaining <= 0) {
+      if (employmentTimer) { clearInterval(employmentTimer); employmentTimer = null; }
+      store.finishTimedAssessment(true);
+      renderCurrent();
+      toast('Time expired. Your unanswered questions were recorded as zero.', 'info');
+    }
+  };
+  tick();
+  if (store.get().professionalDevelopment?.activeTimedAssessment) employmentTimer = window.setInterval(tick, 500);
+}
+
+function setupAcademyTimer() {
+  if (academyTimer) { clearInterval(academyTimer); academyTimer = null; }
+  const session = store.get().professionalDevelopment?.stageU?.activeMockInterview;
+  const timer = document.getElementById('academy-mock-timer');
+  if (!session || !timer) return;
+  const tick = () => {
+    const remaining = getMockInterviewRemainingSeconds(session);
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+    if (timer.isConnected) timer.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    if (remaining <= 0) {
+      if (academyTimer) { clearInterval(academyTimer); academyTimer = null; }
+      const result = store.finishCareerAcademyMockInterview(true);
+      renderCurrent();
+      toast(result.attempt ? 'Mock interview time expired. Your completed responses were saved.' : 'Mock interview time expired before any answer was saved.', 'info');
+    }
+  };
+  tick();
+  if (store.get().professionalDevelopment?.stageU?.activeMockInterview) academyTimer = window.setInterval(tick, 500);
+}
+
+async function loadPublishedLessonSupplements(courseId, lessonId) {
+  const container = document.getElementById('published-lesson-content');
+  if (!container) return;
+  try {
+    const payload = await loadPublishedLessonContent(courseId, lessonId);
+    if (!document.getElementById('published-lesson-content')) return;
+    container.innerHTML = publishedLessonContentMarkup(payload.items || [], { authenticated: getCloudAccountSnapshot().authenticated, writtenResponses: store.get().instructorWrittenResponses || [] });
+    void renderMath(container);
+  } catch (error) {
+    const current = document.getElementById('published-lesson-content');
+    if (current) current.innerHTML = publishedLessonContentMarkup([], { error: error.message });
+  }
+}
+
+async function loadDashboardClassroomSummary() {
+  const target = document.getElementById('page-content');
+  if (!target || !getCloudAccountSnapshot().authenticated || target.querySelector('#dashboard-classroom-summary')) return;
+  try {
+    const result = await loadClassrooms({ csrfToken: getCloudAccountSnapshot().csrfToken });
+    const items = result.items || [];
+    if (!items.length && !result.canTeach) return;
+    const cards = items.slice(0, 3).map(item => `<a class="dashboard-classroom-item" href="#/classroom/${escapeHtml(item.id)}"><strong>${escapeHtml(item.title)}</strong><span>${Number(item.memberCount)} learners · ${Number(item.assignmentCount)} assignments</span></a>`).join('');
+    const section = `<section class="panel dashboard-classroom-summary" id="dashboard-classroom-summary"><div class="classroom-section-heading"><div><div class="eyebrow">YOUR LEARNING COMMUNITY</div><h2>Classrooms</h2><p>${result.canTeach ? 'Manage your cohorts or follow your enrolled classes.' : 'Continue with your instructor-led course cohorts.'}</p></div><a class="button button-secondary button-small" href="#/classroom">Open classrooms</a></div><div class="dashboard-classroom-list">${cards || '<p class="muted-note">No classrooms yet. Create one or join with a code from your instructor.</p>'}</div></section>`;
+    target.insertAdjacentHTML('beforeend', section);
+  } catch { /* Classroom service is optional while the learner uses local-first features. */ }
+}
+
+async function loadClassroomPage(classroomId = null) {
+  const target = document.getElementById('page-content');
+  if (!target) return;
+  const account = getCloudAccountSnapshot();
+  if (!account.authenticated) {
+    target.innerHTML = classroomPage({ error: 'Sign in to access classrooms. Open Account & Cloud Sync to register or sign in.' });
+    return;
+  }
+  target.innerHTML = '<section class="panel"><p>Loading classroom information…</p></section>';
+  try {
+    const options = { csrfToken: account.csrfToken };
+    if (classroomId) {
+      const detail = await loadClassroom(classroomId, options);
+      target.innerHTML = classroomPage({ detail });
+    } else {
+      const result = await loadClassrooms(options);
+      target.innerHTML = classroomPage({ list: result.items || [], canTeach: result.canTeach });
+    }
+    void renderMath(target);
+  } catch (error) {
+    target.innerHTML = classroomPage({ error: error.message || 'Classroom information could not be loaded.' });
+  }
+}
+
+async function loadAdminConsole() {
+  const target = document.getElementById('admin-console-content');
+  if (!target) return;
+  const account = getCloudAccountSnapshot();
+  if (!account.authenticated || !account.isAdmin) {
+    target.innerHTML = '<section class="panel"><p class="account-error">Administrator authorization is required. Sign in with a configured administrator account.</p></section>';
+    return;
+  }
+  target.innerHTML = '<section class="panel"><p>Loading learner analytics, curriculum inventory, and instructor drafts…</p></section>';
+  try {
+    const data = await loadAdminWorkspace({ csrfToken: account.csrfToken });
+    adminWorkspaceState = data;
+    adminDraftCache = data.drafts?.items || [];
+    adminReleaseCache = data.releases?.items || [];
+    const current = document.getElementById('admin-console-content');
+    if (current) { current.innerHTML = adminWorkspaceMarkup(data); updateAdminDraftFields(document.getElementById('admin-draft-kind')?.value || 'lesson-blueprint'); updateAdminLessonOptions(document.getElementById('admin-draft-course')?.value); }
+  } catch (error) {
+    const current = document.getElementById('admin-console-content');
+    if (current) current.innerHTML = `<section class="panel"><h2>Administration data could not be loaded</h2><p class="account-error">${escapeHtml(error.message)}</p><button class="button button-secondary" data-action="admin-refresh">Retry</button></section>`;
+  }
+}
+
+function updateAdminLessonOptions(courseId) {
+  const datalist = document.getElementById('admin-lesson-options');
+  if (!datalist) return;
+  const course = (adminWorkspaceState?.catalog?.items || []).find(item => item.id === courseId);
+  datalist.innerHTML = (course?.lessonDetails || []).map(lesson => `<option value="${escapeHtml(lesson.id)}" label="${escapeHtml(lesson.title)}"></option>`).join('');
+}
+
+async function searchAdminLearners() {
+  const body = document.getElementById('admin-learners-body');
+  if (!body) return;
+  const query = document.getElementById('admin-learner-search')?.value || '';
+  try {
+    const response = await fetch(`/api/admin/learners?q=${encodeURIComponent(query)}&limit=50`, { credentials: 'same-origin', cache: 'no-store' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `Search failed with HTTP ${response.status}.`);
+    const rows = (payload.items || []).map(item => `<tr><td><strong>${escapeHtml(item.displayName || 'Learner')}</strong><small>${escapeHtml(item.email)}</small></td><td>${escapeHtml(item.careerGoal || 'Not set')}<small>${escapeHtml(item.learningLevel || 'Level unavailable')}</small></td><td>${Number(item.completedLessons || 0)}</td><td>${Number(item.totalXP || 0).toLocaleString()}</td><td>${Number(item.examAttempts || 0)} / ${Number(item.practiceAttempts || 0)}</td><td>${item.lastCloudSyncAt ? escapeHtml(new Date(item.lastCloudSyncAt).toLocaleString()) : 'No cloud snapshot'}</td></tr>`).join('');
+    body.innerHTML = rows || '<tr><td colspan="6">No matching learner records.</td></tr>';
+  } catch (error) { toast(error.message, 'info'); }
+}
+
+async function searchAdminQuestions() {
+  const body = document.getElementById('admin-questions-body');
+  if (!body) return;
+  const query = document.getElementById('admin-question-search')?.value || '';
+  const type = document.getElementById('admin-question-type')?.value || '';
+  try {
+    const response = await fetch(`/api/admin/questions?q=${encodeURIComponent(query)}&type=${encodeURIComponent(type)}`, { credentials: 'same-origin', cache: 'no-store' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `Question search failed with HTTP ${response.status}.`);
+    const rows = (payload.items || []).slice(0, 60).map(item => `<tr><td>${escapeHtml(item.type)}</td><td><strong>${escapeHtml(item.prompt)}</strong></td><td>${escapeHtml(item.courseTitle)}<small>${escapeHtml(item.lessonTitle)}</small></td><td>${escapeHtml(item.source)}</td></tr>`).join('');
+    body.innerHTML = rows || '<tr><td colspan="4">No matching question-bank records.</td></tr>';
+  } catch (error) { toast(error.message, 'info'); }
+}
+
+async function loadLeaderboardPage() {
+  try {
+    const data = await loadLearnerLeaderboard();
+    root.innerHTML = renderShell(leaderboardPage(data), 'leaderboard');
+  } catch (error) {
+    root.innerHTML = renderShell(leaderboardPage(null, error.message), 'leaderboard');
+  }
+}
+
+function updateAdminDraftFields(kind) {
+  const showQuestion = ['knowledge-check', 'numerical-check', 'written-assessment', 'coding-challenge'].includes(kind);
+  document.querySelector('.admin-draft-question-fields')?.classList.toggle('hidden', !showQuestion);
+  document.querySelector('.admin-draft-note-fields')?.classList.toggle('hidden', kind !== 'course-note');
+  document.querySelector('.admin-draft-code-fields')?.classList.toggle('hidden', kind !== 'coding-challenge');
+  document.querySelector('.admin-draft-blueprint-fields')?.classList.toggle('hidden', kind !== 'lesson-blueprint');
+  document.querySelector('.admin-draft-mcq-fields')?.classList.toggle('hidden', kind !== 'knowledge-check');
+  document.querySelector('.admin-draft-numeric-fields')?.classList.toggle('hidden', kind !== 'numerical-check');
+  document.querySelector('.admin-draft-written-fields')?.classList.toggle('hidden', kind !== 'written-assessment');
+  document.querySelector('.admin-draft-explanation-field')?.classList.toggle('hidden', !['knowledge-check', 'numerical-check'].includes(kind));
+}
+
 function renderCurrent(route = parseRoute()) {
   const [a, b] = route.params;
   let page = '';
@@ -283,6 +480,15 @@ function renderCurrent(route = parseRoute()) {
     case 'researchstudio': page = researchStudioPage(store.get()); active = 'researchstudio'; break;
     case 'thesisstudio': page = thesisStudioPage(store.get(), a || null); active = 'thesisstudio'; break;
     case 'publicationcenter': page = publicationCenterPage(store.get(), a || null); active = 'publicationcenter'; break;
+    case 'researchintelligence': page = researchIntelligencePage(store.get(), a || null); active = 'researchintelligence'; break;
+    case 'career': page = careerStudioPage(store.get()); active = 'career'; break;
+    case 'employment': page = employmentStudioPage(store.get()); active = 'employment'; break;
+    case 'academy': page = careerAcademyPage(store.get()); active = 'academy'; break;
+    case 'data': page = dataCenterPage(); active = 'data'; break;
+    case 'account': page = accountPage(); active = 'account'; break;
+    case 'admin': page = adminPage(getCloudAccountSnapshot()); active = 'admin'; break;
+    case 'classroom': page = classroomPage(); active = 'classroom'; break;
+    case 'leaderboard': page = leaderboardPage(); active = 'leaderboard'; break;
     case 'exams': page = examsPage(store.get(), a); break;
     case 'library': page = libraryPage(); break;
     case 'roadmap': page = roadmapPage(); break;
@@ -298,9 +504,73 @@ function renderCurrent(route = parseRoute()) {
   if (!store.get().profile.onboardingComplete) {
     document.getElementById('modal-root').innerHTML = onboardingMarkup();
   }
+  if (route.page === 'lesson') void loadPublishedLessonSupplements(a, b);
   if (route.page === 'courses') applyCourseFilters();
   if (route.page === 'playground') setupPlayground();
+  if (route.page === 'admin') void loadAdminConsole();
+  if (route.page === 'classroom') void loadClassroomPage(a || null);
+  if (route.page === 'dashboard') void loadDashboardClassroomSummary();
+  if (route.page === 'leaderboard') void loadLeaderboardPage();
   if (route.page === 'tutor') setupTutor();
+  if (route.page === 'employment') setupEmploymentTimer();
+  else if (employmentTimer) { clearInterval(employmentTimer); employmentTimer = null; }
+  if (route.page === 'academy') setupAcademyTimer();
+  else if (academyTimer) { clearInterval(academyTimer); academyTimer = null; }
+  if (route.page === 'data') setupDataCenter();
+}
+
+async function setupDataCenter() {
+  pendingBackupRestore = null;
+  const estimateNode = document.getElementById('browser-storage-estimate');
+  const workerNode = document.getElementById('data-center-worker');
+  const installButton = document.getElementById('install-app-button');
+  if (installButton) installButton.hidden = !deferredInstallPrompt;
+  const connectionNode = document.getElementById('data-center-connection');
+  const persistentNode = document.getElementById('persistent-storage-status');
+  if (connectionNode) connectionNode.textContent = navigator.onLine === false ? 'Offline' : 'Online';
+  const diagnostics = getLocalStorageDiagnostics();
+  if (estimateNode) {
+    const estimate = await getBrowserStorageEstimate();
+    estimateNode.textContent = estimate.supported && estimate.usage !== null && estimate.quota !== null
+      ? `${formatStorageBytes(estimate.usage)} / ${formatStorageBytes(estimate.quota)}${estimate.percent !== null ? ` (${estimate.percent.toFixed(1)}%)` : ''}`
+      : `${formatStorageBytes(diagnostics.totalBytes)} · estimate unavailable`;
+  }
+  if (persistentNode) {
+    try { persistentNode.textContent = navigator.storage?.persisted ? (await navigator.storage.persisted() ? 'Granted' : 'Not granted') : 'Not supported'; }
+    catch { persistentNode.textContent = 'Status unavailable'; }
+  }
+  if (workerNode) {
+    const supported = 'serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname));
+    if (!supported) workerNode.textContent = 'Unavailable on this origin';
+    else {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration('./');
+        workerNode.textContent = registration?.active ? 'Registered' : 'Installing / not active yet';
+      } catch { workerNode.textContent = 'Status unavailable'; }
+    }
+  }
+}
+
+function renderBackupPreview(validation) {
+  const preview = document.getElementById('data-backup-preview');
+  const confirm = document.getElementById('data-restore-confirm');
+  const restore = document.getElementById('data-restore-button');
+  const cancel = document.getElementById('data-cancel-restore');
+  if (!preview) return;
+  if (!validation?.valid) {
+    pendingBackupRestore = null;
+    preview.innerHTML = `<span class="data-backup-error">${escapeHtml(validation?.reason || 'Backup could not be read.')}</span>`;
+    if (confirm) { confirm.checked = false; confirm.disabled = true; }
+    if (restore) restore.disabled = true;
+    if (cancel) cancel.hidden = true;
+    return;
+  }
+  pendingBackupRestore = validation;
+  const summary = validation.summary;
+  preview.innerHTML = `<div class="data-backup-preview-head"><strong>${validation.legacy ? 'Legacy QuantCamp export' : 'Verified QuantCamp backup'}</strong><span>${validation.legacy ? 'No checksum' : 'SHA-256 ✓'}</span></div><div class="data-backup-preview-grid"><span><strong>${summary.completedLessons}</strong><small>Completed lessons</small></span><span><strong>${summary.totalXP.toLocaleString()}</strong><small>Total XP</small></span><span><strong>${summary.researchProjects}</strong><small>Research projects</small></span><span><strong>${summary.examAttempts}</strong><small>Exam attempts</small></span></div><p>${escapeHtml(validation.warning)}</p><small>Profile: ${escapeHtml(summary.displayName)} · Source version: ${escapeHtml(validation.appVersion || 'Earlier version')}</small>`;
+  if (confirm) { confirm.checked = false; confirm.disabled = false; }
+  if (restore) restore.disabled = true;
+  if (cancel) cancel.hidden = false;
 }
 
 function applyCourseFilters() {
@@ -332,7 +602,7 @@ function downloadFile(name, contents, type = 'application/json') {
 function showResetModal() {
   const modalRoot = document.getElementById('modal-root');
   if (!modalRoot) return;
-  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal-card confirm-modal" role="dialog" aria-modal="true"><div class="modal-kicker">RESET LEARNING DATA</div><h2>Clear your course progress?</h2><p class="modal-lead">This removes completed lessons, started courses, bookmarks, practice and exam history, project checklists, and tutor conversation history from this browser, including XP, streaks, hearts, achievements, and weekly league points. Your profile preferences, skill ratings, and saved Thesis Studio research projects will remain; delete research projects separately from the Thesis Studio.</p><div class="modal-actions"><button class="button button-ghost" data-action="close-modal">Cancel</button><button class="button button-danger" data-action="reset-progress">Reset progress</button></div></section></div>`;
+  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal-card confirm-modal" role="dialog" aria-modal="true"><div class="modal-kicker">RESET LEARNING DATA</div><h2>Clear your course progress?</h2><p class="modal-lead">This removes completed lessons, started courses, bookmarks, practice and exam history, project checklists, tutor conversation history, and learning-derived career evidence from this browser, including XP, streaks, hearts, achievements, and weekly league points. Your profile preferences, resume profile, job application tracker, and saved Thesis Studio research projects remain. Evidence-linked portfolio pins and timed assessment history are cleared.</p><div class="modal-actions"><button class="button button-ghost" data-action="close-modal">Cancel</button><button class="button button-danger" data-action="reset-progress">Reset progress</button></div></section></div>`;
 }
 
 async function copyText(text) {
@@ -655,6 +925,306 @@ document.addEventListener('click', async (event) => {
   const actionButton = event.target.closest('[data-action]');
   if (!actionButton) return;
   const action = actionButton.dataset.action;
+  if (action === 'classroom-refresh') { await loadClassroomPage(parseRoute().params[0] || null); return; }
+  if (action === 'admin-preview-draft') {
+    const form = document.getElementById('admin-draft-form');
+    const preview = document.getElementById('admin-draft-preview');
+    if (!form || !preview) return;
+    const draft = buildAuthoringDraft(Object.fromEntries(new FormData(form).entries()));
+    preview.innerHTML = authoringPreviewMarkup(draft);
+    preview.hidden = false;
+    void renderMath(preview);
+    return;
+  }
+  if (action === 'admin-refresh') { await loadAdminConsole(); return; }
+  if (action === 'admin-reset-draft-form') {
+    const form = document.getElementById('admin-draft-form');
+    form?.reset();
+    if (form?.elements.id) form.elements.id.value = '';
+    updateAdminDraftFields('lesson-blueprint');
+    const preview = document.getElementById('admin-draft-preview'); if (preview) { preview.hidden = true; preview.innerHTML = ''; }
+    return;
+  }
+  if (action === 'admin-edit-draft') {
+    const draft = adminDraftCache.find(item => item.id === actionButton.dataset.id);
+    const form = document.getElementById('admin-draft-form');
+    if (!draft || !form) return;
+    form.elements.id.value = draft.id;
+    form.elements.kind.value = draft.kind;
+    form.elements.courseId.value = draft.courseId;
+    updateAdminLessonOptions(draft.courseId);
+    form.elements.lessonId.value = draft.lessonId;
+    form.elements.title.value = draft.title;
+    form.elements.prompt.value = draft.prompt || '';
+    (draft.choices || []).forEach((choice, index) => { const field = form.elements[`choice${index + 1}`]; if (field) field.value = choice; });
+    form.elements.answerIndex.value = String(Number(draft.answerIndex) || 0);
+    form.elements.explanation.value = draft.explanation || '';
+    form.elements.body.value = draft.body || '';
+    form.elements.starterCode.value = draft.starterCode || '';
+    form.elements.testCode.value = draft.testCode || '';
+    if (form.elements.objectives) form.elements.objectives.value = (draft.objectives || []).join('\n');
+    if (form.elements.prerequisiteLessonIds) form.elements.prerequisiteLessonIds.value = (draft.prerequisiteLessonIds || []).join('\n');
+    if (form.elements.sections) form.elements.sections.value = (draft.sections || []).map(section => `## ${section.heading}\n${section.body}`).join('\n\n---\n\n');
+    if (form.elements.correctValue) form.elements.correctValue.value = draft.correctValue ?? '';
+    if (form.elements.tolerance) form.elements.tolerance.value = draft.tolerance ?? 0;
+    if (form.elements.unit) form.elements.unit.value = draft.unit || '';
+    if (form.elements.rubric) form.elements.rubric.value = (draft.rubric || []).join('\n');
+    if (form.elements.instructions) form.elements.instructions.value = draft.instructions || '';
+    updateAdminDraftFields(draft.kind);
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toast('Draft loaded for editing. Saving returns it to draft status.');
+    return;
+  }
+  if (['admin-submit-draft','admin-review-approve','admin-review-reject','admin-publish-draft','admin-withdraw-release','admin-revise-release','admin-rollback-release'].includes(action)) {
+    const id = actionButton.dataset.id;
+    if (!id) return;
+    const csrfToken = getCloudAccountSnapshot().csrfToken;
+    try {
+      if (action === 'admin-submit-draft') {
+        if (!window.confirm('Submit this content for independent administrator review?')) return;
+        await submitAdminContentDraft(id, { csrfToken });
+      } else if (action === 'admin-review-approve' || action === 'admin-review-reject') {
+        const decision = action === 'admin-review-approve' ? 'approve' : 'reject';
+        const note = window.prompt(decision === 'approve' ? 'Optional reviewer note:' : 'Reason for rejection (at least 10 characters):', '');
+        if (note === null) return;
+        await reviewAdminContentDraft(id, decision, note, { csrfToken });
+      } else if (action === 'admin-publish-draft') {
+        if (!window.confirm('Publish this approved supplement to the selected lesson? Learners will see it immediately.')) return;
+        await publishAdminContentDraft(id, { csrfToken });
+      } else if (action === 'admin-revise-release' || action === 'admin-rollback-release') {
+        const rollback = action === 'admin-rollback-release';
+        const confirmation = rollback ? 'Create a new draft based on this historical version? It will require independent review before going live.' : 'Create a revision draft based on this version? The current learner version will remain active until the revision is approved and published.';
+        if (!window.confirm(confirmation)) return;
+        await createAdminReleaseRevision(id, { rollback, csrfToken });
+      } else {
+        const note = window.prompt('Reason for withdrawing this published supplement (at least 10 characters):', '');
+        if (note === null) return;
+        await withdrawAdminContentRelease(id, note, { csrfToken });
+      }
+      await loadAdminConsole();
+      toast(action === 'admin-publish-draft' ? 'Lesson content published.' : action === 'admin-withdraw-release' ? 'Published content withdrawn.' : action === 'admin-revise-release' ? 'Revision draft created. Submit it for independent review.' : action === 'admin-rollback-release' ? 'Rollback draft created. It must pass review before publication.' : 'Content workflow updated.');
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (action === 'admin-search-learners') { await searchAdminLearners(); return; }
+  if (action === 'admin-search-questions') { await searchAdminQuestions(); return; }
+  if (action === 'admin-delete-draft') {
+    const id = actionButton.dataset.id;
+    if (!id || !window.confirm('Delete this private content draft? This cannot be undone.')) return;
+    try {
+      await removeAdminContentDraft(id, { csrfToken: getCloudAccountSnapshot().csrfToken });
+      await loadAdminConsole(); toast('Instructor draft deleted.');
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (action === 'admin-export-drafts') {
+    const items = adminDraftCache || [];
+    downloadFile(`quantcamp-instructor-drafts-${new Date().toISOString().slice(0,10)}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), status: 'draft-only', items }, null, 2), 'application/json');
+    toast(`${items.length} instructor drafts exported.`); return;
+  }
+  if (action === 'account-refresh-cloud') {
+    try { await refreshCloudSyncState(); renderCurrent(); toast('Cloud status refreshed.'); }
+    catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (action === 'account-logout') {
+    try { await logoutCloudAccount(); renderCurrent(); toast('Signed out. Your local learning data remains on this device.'); }
+    catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (action === 'account-upload-cloud') {
+    const account = getCloudAccountSnapshot();
+    if (!account.authenticated) { toast('Sign in before uploading learner data.', 'info'); return; }
+    const hasRemote = Boolean(account.cloud?.hasState);
+    const confirmation = hasRemote
+      ? `Replace the cloud snapshot at revision ${account.cloud.revision} with the learner data on this device? This does not merge histories.`
+      : 'Upload the learner data on this device as the first cloud snapshot for this account?';
+    if (!window.confirm(confirmation)) return;
+    try {
+      if (hasRemote && account.cloud?.state) {
+        const previousCloudBackup = await createBackupEnvelope(account.cloud.state);
+        downloadFile(`quantcamp-cloud-before-upload-rev-${account.cloud.revision}-${new Date().toISOString().slice(0,10)}.json`, JSON.stringify(previousCloudBackup, null, 2), 'application/json');
+      }
+      const result = await uploadLearnerStateToCloud(JSON.parse(store.exportData()));
+      renderCurrent(); toast(`Cloud snapshot saved as revision ${result.revision}. ${hasRemote ? 'A backup of the previous cloud copy was downloaded first.' : ''}`);
+    } catch (error) {
+      if (error.status === 409) {
+        try { await refreshCloudSyncState(); renderCurrent(); } catch {}
+        toast('A newer cloud copy exists. Review the refreshed revision before choosing again.', 'info');
+      } else toast(error.message, 'info');
+    }
+    return;
+  }
+  if (action === 'account-download-cloud') {
+    try {
+      const remote = await getCloudLearnerState();
+      const localBackup = await createBackupEnvelope(store.get());
+      downloadFile(`quantcamp-pre-cloud-restore-${new Date().toISOString().slice(0,10)}.json`, JSON.stringify(localBackup, null, 2), 'application/json');
+      const result = store.replaceFromBackup(remote.state);
+      if (!result.success) throw new Error(result.reason);
+      renderCurrent(); toast(`Cloud revision ${remote.revision} restored. A backup of this device was downloaded first.`);
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (action === 'ri-open-tutor') {
+    const courseId = actionButton.dataset.courseId;
+    const lessonId = actionButton.dataset.lessonId;
+    if (!store.isLessonUnlocked(courseId, lessonId)) { toast('Complete the prerequisite lesson before opening this lesson in the tutor.', 'info'); return; }
+    store.setTutorContextSelection({ courseId, lessonId });
+    navigate('/tutor'); return;
+  }
+  if (action === 'ri-add-mapping') {
+    const result = store.addResearchProjectLessonMapping(actionButton.dataset.projectId, {
+      referenceId: actionButton.dataset.referenceId || null,
+      courseId: actionButton.dataset.courseId,
+      lessonId: actionButton.dataset.lessonId
+    });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Research-to-lesson connection saved.'); return;
+  }
+  if (action === 'ri-remove-mapping') {
+    const result = store.removeResearchProjectLessonMapping(actionButton.dataset.projectId, Number(actionButton.dataset.index));
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Lesson connection removed.'); return;
+  }
+  if (action === 'ri-run-methodology') {
+    const project = store.get().researchProjects?.find(item => item.id === actionButton.dataset.projectId);
+    if (!project) { toast('Research project not found.', 'info'); return; }
+    const recommendation = recommendResearchMethodology({
+      goal: document.getElementById('ri-method-goal')?.value,
+      outcome: document.getElementById('ri-method-outcome')?.value,
+      predictor: document.getElementById('ri-method-predictor')?.value,
+      grouping: document.getElementById('ri-method-grouping')?.value
+    }, project);
+    const result = store.updateResearchProjectIntelligence(project.id, { methodologyPlan: recommendation });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Methodology guidance saved. Review assumptions before choosing a method.'); return;
+  }
+  if (action === 'ri-save-defense') {
+    const project = store.get().researchProjects?.find(item => item.id === actionButton.dataset.projectId);
+    if (!project) { toast('Research project not found.', 'info'); return; }
+    const questionId = actionButton.dataset.questionId;
+    const answer = document.getElementById(`ri-defense-answer-${CSS.escape(questionId)}`)?.value || '';
+    const selfAssessment = document.getElementById(`ri-defense-rating-${CSS.escape(questionId)}`)?.value || 'partial';
+    const stageR = project.stageR && typeof project.stageR === 'object' ? project.stageR : {};
+    const responses = Array.isArray(stageR.defenseResponses) ? [...stageR.defenseResponses] : [];
+    const record = { questionId, answer: answer.slice(0, 2400), selfAssessment, updatedAt: new Date().toISOString() };
+    const index = responses.findIndex(item => item.questionId === questionId);
+    if (index >= 0) responses[index] = record; else responses.push(record);
+    const result = store.updateResearchProjectIntelligence(project.id, { defenseResponses: responses.slice(-24) });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Defense practice response saved.'); return;
+  }
+  if (action === 'ri-refresh-quality') {
+    const project = store.get().researchProjects?.find(item => item.id === actionButton.dataset.projectId);
+    if (!project) { toast('Research project not found.', 'info'); return; }
+    const report = assessResearchProjectQuality(project);
+    const result = store.updateResearchProjectIntelligence(project.id, { qualityReport: report });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Research completeness checklist updated.'); return;
+  }
+  if (action === 'career-toggle-portfolio') {
+    const result = store.toggleCareerPortfolioItem(actionButton.dataset.id || '');
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast(result.featured ? 'Portfolio item featured in your career profile.' : 'Portfolio item removed from featured work.'); return;
+  }
+  if (action === 'career-export-json') {
+    const data = buildCareerExport(store.get());
+    downloadFile('quantcamp-career-profile.json', JSON.stringify(data, null, 2), 'application/json');
+    toast('Career profile JSON export prepared.'); return;
+  }
+  if (action === 'career-export-markdown') {
+    downloadFile('quantcamp-career-profile.md', buildCareerProfileMarkdown(store.get()), 'text/markdown');
+    toast('Career profile Markdown export prepared.'); return;
+  }
+  if (action === 'employment-export-resume-md') {
+    downloadFile('quantcamp-resume.md', buildResumeMarkdown(store.get()), 'text/markdown');
+    toast('Resume Markdown export prepared. Review it before sharing.'); return;
+  }
+  if (action === 'employment-export-resume-html') {
+    downloadFile('quantcamp-resume.html', buildResumeHtml(store.get()), 'text/html');
+    toast('Printable resume HTML exported. Open it in a browser and print to PDF.'); return;
+  }
+  if (action === 'employment-export-portfolio') {
+    downloadFile('quantcamp-project-portfolio.md', buildPortfolioMarkdown(store.get()), 'text/markdown');
+    toast('Featured project portfolio exported. Review links and descriptions before sharing.'); return;
+  }
+  if (action === 'academy-export-portfolio-site') {
+    downloadFile('quantcamp-portfolio-site.html', buildPortfolioWebsiteHtml(store.get()), 'text/html');
+    toast('Standalone portfolio website exported. Review it before publishing.'); return;
+  }
+  if (action === 'academy-export-job-match') {
+    const match = store.get().professionalDevelopment?.stageU?.jobMatches?.find(item => item.id === actionButton.dataset.id);
+    if (!match) { toast('The saved job-match review could not be found.', 'info'); return; }
+    downloadFile(`quantcamp-job-match-${match.id}.md`, buildJobMatchMarkdown({ ...match, valid: true }), 'text/markdown');
+    toast('Job-match evidence report exported. Review it before sharing.'); return;
+  }
+  if (action === 'academy-mock-abandon') {
+    store.abandonCareerAcademyMockInterview(); renderCurrent(); toast('Mock interview abandoned. Previously completed sessions remain in your history.', 'info'); return;
+  }
+  if (action === 'academy-run-code') {
+    const challenge = PYTHON_CHALLENGES.find(item => item.id === actionButton.dataset.id);
+    const editor = document.getElementById(`academy-code-${actionButton.dataset.id}`);
+    const output = document.getElementById(`academy-code-output-${actionButton.dataset.id}`);
+    if (!challenge || !editor || !output) { toast('The selected coding challenge is not available.', 'info'); return; }
+    actionButton.disabled = true; actionButton.textContent = 'Running validation…'; output.textContent = 'Loading the local Python runtime…';
+    const started = Date.now();
+    try {
+      await ensurePythonRuntime(`academy-code-output-${challenge.id}`);
+      activePythonOutputId = `academy-code-output-${challenge.id}`;
+      await pyodideInstance.runPythonAsync(`${editor.value}
+
+# QuantCamp Stage U local challenge tests
+${challenge.testCode}
+print('PASS: all challenge tests passed')`);
+      const resultText = output.textContent || 'PASS: all challenge tests passed';
+      store.recordCareerAcademyCodingAttempt({ challengeId: challenge.id, passed: true, output: resultText.includes('PASS:') ? resultText : `${resultText}
+PASS: all challenge tests passed`, durationSeconds: Math.round((Date.now() - started) / 1000) });
+      renderCurrent(); toast('Coding challenge passed. Result added to your preparation evidence.');
+    } catch (error) {
+      const message = `${error.name || 'PythonError'}: ${error.message || error}`;
+      store.recordCareerAcademyCodingAttempt({ challengeId: challenge.id, passed: false, output: message, durationSeconds: Math.round((Date.now() - started) / 1000) });
+      if (output.isConnected) output.textContent = message;
+      renderCurrent(); toast('The automated checks did not pass. Review the error and try again.', 'info');
+    } finally { if (actionButton.isConnected) { actionButton.disabled = false; actionButton.textContent = 'Run challenge tests'; } }
+    return;
+  }
+  if (action === 'employment-delete-application') {
+    const result = store.deleteJobApplication(actionButton.dataset.id || '');
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Application record removed.'); return;
+  }
+  if (action === 'employment-assessment-next') {
+    const result = store.advanceTimedAssessment();
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent();
+    if (result.attempt) toast(`Assessment complete: ${result.attempt.score.toFixed(1)}%.`);
+    return;
+  }
+  if (action === 'employment-assessment-abandon') {
+    store.abandonTimedAssessment(); renderCurrent(); toast('Timed assessment abandoned.'); return;
+  }
+  if (action === 'employment-run-code') {
+    const session = store.get().professionalDevelopment?.activeTimedAssessment;
+    const question = session?.questions?.[session.currentIndex];
+    const editor = document.getElementById('employment-code-answer');
+    const output = document.getElementById('employment-code-output');
+    if (!session || question?.type !== 'coding' || !editor || !output) { toast('The coding assessment item is no longer available.', 'info'); return; }
+    if (getAssessmentRemainingSeconds(session) <= 0) { store.finishTimedAssessment(true); renderCurrent(); toast('Time expired.', 'info'); return; }
+    actionButton.disabled = true; actionButton.textContent = 'Running tests…'; output.textContent = 'Loading the local Python runtime…';
+    try {
+      await ensurePythonRuntime('employment-code-output');
+      activePythonOutputId = 'employment-code-output';
+      await pyodideInstance.runPythonAsync(`${editor.value}\n\n# QuantCamp timed coding assessment validation\n${question.testCode}\nprint('PASS: all validation checks passed')`);
+      const result = store.recordTimedAssessmentResponse({ questionId: question.id, answer: editor.value, score: 1, feedback: question.explanation });
+      if (!result.success) throw new Error(result.reason);
+      renderCurrent(); toast('All coding checks passed. Response recorded.');
+    } catch (error) {
+      if (output?.isConnected) output.textContent = `${error.name || 'PythonError'}: ${error.message || error}`;
+      actionButton.disabled = false; actionButton.textContent = 'Run validation & submit';
+    }
+    return;
+  }
   if (action === 'publication-doi-lookup') {
     const doi = document.getElementById('publication-manual-doi')?.value?.trim() || '';
     if (!doi) { toast('Enter a DOI before requesting a lookup.', 'info'); return; }
@@ -1219,9 +1789,57 @@ document.addEventListener('click', async (event) => {
     });
     applyCourseFilters(); return;
   }
+  if (action === 'install-app') {
+    if (!deferredInstallPrompt) { toast('Use your browser menu to install or add QuantCamp to your home screen.', 'info'); return; }
+    const promptEvent = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      const button = document.getElementById('install-app-button'); if (button) button.hidden = true;
+      toast(choice?.outcome === 'accepted' ? 'QuantCamp installation accepted.' : 'Installation was not completed.', 'info');
+    } catch { toast('The browser could not open its installation prompt. Use the browser menu instead.', 'info'); }
+    return;
+  }
+  if (action === 'download-full-backup') {
+    try {
+      const envelope = await createBackupEnvelope(store.get(), { appVersion: '3.2.0-stage-v' });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      downloadFile(`quantcamp-backup-${stamp}.json`, JSON.stringify(envelope, null, 2));
+      toast('Verified full backup downloaded. Keep a copy outside this browser.');
+    } catch (error) { toast(error.message || 'Backup could not be created.', 'info'); }
+    return;
+  }
+  if (action === 'choose-backup-file') { document.getElementById('data-backup-file')?.click(); return; }
+  if (action === 'cancel-restore-backup') {
+    pendingBackupRestore = null;
+    const input = document.getElementById('data-backup-file'); if (input) input.value = '';
+    renderBackupPreview({ valid: false, reason: 'No backup file selected.' });
+    const cancel = document.getElementById('data-cancel-restore'); if (cancel) cancel.hidden = true;
+    return;
+  }
+  if (action === 'refresh-storage-diagnostics') { renderCurrent(); toast('Storage diagnostics refreshed.'); return; }
+  if (action === 'request-persistent-storage') {
+    if (typeof navigator.storage?.persist !== 'function') { toast('This browser does not support persistent storage requests.', 'info'); return; }
+    try {
+      const granted = await navigator.storage.persist();
+      const node = document.getElementById('persistent-storage-status'); if (node) node.textContent = granted ? 'Granted' : 'Not granted';
+      toast(granted ? 'The browser granted persistent storage for this origin.' : 'The browser did not grant persistent storage. Keep regular backups.', 'info');
+    } catch { toast('The storage protection request could not be completed.', 'info'); }
+    return;
+  }
+  if (action === 'confirm-restore-backup') {
+    if (!pendingBackupRestore?.valid || !document.getElementById('data-restore-confirm')?.checked) { toast('Select a valid backup and confirm that it will replace this device’s saved learner data.', 'info'); return; }
+    const result = store.replaceFromBackup(pendingBackupRestore.state);
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    pendingBackupRestore = null;
+    renderCurrent();
+    toast(`Backup restored. ${result.completedLessons} completed lessons and ${result.totalXP} XP recovered.`);
+    return;
+  }
   if (action === 'export-data') {
     downloadFile('quantcamp-learning-data.json', store.exportData());
-    toast('Learning data export prepared.'); return;
+    toast('Legacy learning data export prepared. Use Data & Offline Center for a verified backup.'); return;
   }
   if (action === 'confirm-reset') { showResetModal(); return; }
   if (action === 'close-modal') { document.getElementById('modal-root').innerHTML = ''; return; }
@@ -1241,6 +1859,29 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('change', async event => {
+  if (event.target.id === 'admin-draft-kind') { updateAdminDraftFields(event.target.value); const preview = document.getElementById('admin-draft-preview'); if (preview) preview.hidden = true; return; }
+  if (event.target.id === 'admin-draft-course') { updateAdminLessonOptions(event.target.value); const lesson = document.getElementById('admin-draft-lesson'); if (lesson) lesson.value = ''; return; }
+  if (event.target.id === 'data-backup-file') {
+    const file = event.target.files?.[0];
+    if (!file) { renderBackupPreview({ valid: false, reason: 'No backup file selected.' }); return; }
+    if (file.size > 8 * 1024 * 1024) { renderBackupPreview({ valid: false, reason: 'Backup file exceeds the 8 MB import limit.' }); return; }
+    try {
+      const validation = await validateBackupInput(await file.text());
+      renderBackupPreview(validation);
+      if (validation.valid) toast(validation.legacy ? 'Legacy backup loaded. Review its warning before restoring.' : 'Backup integrity verified. Review the preview before restoring.');
+    } catch (error) { renderBackupPreview({ valid: false, reason: error.message || 'Backup could not be read.' }); }
+    return;
+  }
+  if (event.target.id === 'data-restore-confirm') {
+    const button = document.getElementById('data-restore-button');
+    if (button) button.disabled = !event.target.checked || !pendingBackupRestore?.valid;
+    return;
+  }
+  if (event.target.matches('[data-application-status]')) {
+    const result = store.updateJobApplicationStatus(event.target.dataset.applicationStatus, event.target.value);
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Application status updated.'); return;
+  }
   if (event.target.id === 'research-studio-file') {
     const file = event.target.files?.[0]; if (!file) return;
     try {
@@ -1338,7 +1979,152 @@ document.addEventListener('input', (event) => {
   }
 });
 
-document.addEventListener('submit', (event) => {
+document.addEventListener('submit', async (event) => {
+  if (event.target.matches('[data-published-check-form], [data-published-numeric-form]')) {
+    event.preventDefault();
+    const form = event.target;
+    const numeric = form.matches('[data-published-numeric-form]');
+    const releaseId = numeric ? form.dataset.publishedNumericForm : form.dataset.publishedCheckForm;
+    const submitted = new FormData(form);
+    const selectedIndex = numeric ? undefined : Number(submitted.get('answer'));
+    const numericAnswer = numeric ? String(submitted.get('numericAnswer') || '') : undefined;
+    const account = getCloudAccountSnapshot();
+    const feedback = document.querySelector(`[data-published-feedback="${CSS.escape(releaseId)}"]`);
+    if (!account.authenticated) { if (feedback) feedback.textContent = 'Sign in to submit this assessment.'; return; }
+    if (numeric ? (numericAnswer === '' || !Number.isFinite(Number(numericAnswer))) : (!Number.isInteger(selectedIndex) || selectedIndex < 0 || selectedIndex > 3)) { if (feedback) feedback.textContent = numeric ? 'Enter a valid number before submitting.' : 'Choose one answer before submitting.'; return; }
+    const submitButton = form.querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
+    try {
+      const result = await submitPublishedKnowledgeCheck({ releaseId, selectedIndex, numericAnswer, csrfToken: account.csrfToken });
+      const courseId = parseRoute().params[0], lessonId = parseRoute().params[1];
+      store.recordLessonCheck({ courseId, lessonId, questionId: releaseId, checkIndex: `published-${releaseId}`, correct: result.correct, at: new Date().toISOString(), source: 'instructor-content' });
+      if (feedback) feedback.innerHTML = `<p class="${result.correct ? 'published-check-correct' : 'published-check-incorrect'}">${escapeHtml(result.message || '')}</p>${result.explanation ? `<p>${escapeHtml(result.explanation)}</p>` : ''}`;
+      if (result.correct && form) form.querySelectorAll('input,button').forEach(control => { control.disabled = true; });
+      else if (submitButton) submitButton.disabled = false;
+      if (result.correct) toast('Instructor assessment passed. Lesson mastery evidence updated.');
+    } catch (error) {
+      if (feedback) feedback.textContent = error.message;
+      if (submitButton) submitButton.disabled = false;
+    }
+    return;
+  }
+  if (event.target.matches('[data-published-written-form]')) {
+    event.preventDefault();
+    const form = event.target;
+    const releaseId = form.dataset.publishedWrittenForm;
+    const response = String(new FormData(form).get('response') || '');
+    const [courseId, lessonId] = parseRoute().params;
+    const result = store.saveInstructorWrittenResponse({ releaseId, courseId, lessonId, response });
+    const feedback = document.querySelector(`[data-published-feedback="${CSS.escape(releaseId)}"]`);
+    if (feedback) feedback.textContent = result.success ? 'Your written response has been saved on this device.' : result.reason;
+    if (result.success) toast('Written response saved locally. It has not been submitted for grading.');
+    return;
+  }
+  if (event.target.id === 'classroom-create-form') {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.target).entries());
+    try {
+      const result = await createClassroom(values, { csrfToken: getCloudAccountSnapshot().csrfToken });
+      window.alert(`Classroom created. Share this one-time join code with learners:\n\n${result.joinCode}\n\nSave it now; only its final four characters are stored for display.`);
+      navigate(`classroom/${result.classroom.id}`);
+      toast('Classroom created.');
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (event.target.id === 'classroom-join-form') {
+    event.preventDefault();
+    const code = String(new FormData(event.target).get('code') || '').trim();
+    try {
+      const result = await joinClassroom(code, { csrfToken: getCloudAccountSnapshot().csrfToken });
+      navigate(`classroom/${result.classroom.id}`);
+      toast(result.duplicate ? 'You are already enrolled in this classroom.' : 'You joined the classroom.');
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (event.target.id === 'classroom-announcement-form') {
+    event.preventDefault();
+    const form = event.target;
+    const values = Object.fromEntries(new FormData(form).entries());
+    try {
+      await postClassroomAnnouncement(form.dataset.classroomId, values, { csrfToken: getCloudAccountSnapshot().csrfToken });
+      await loadClassroomPage(form.dataset.classroomId);
+      toast('Announcement published to the classroom.');
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (event.target.id === 'classroom-assignment-form') {
+    event.preventDefault();
+    const form = event.target;
+    const values = Object.fromEntries(new FormData(form).entries());
+    values.maxPoints = Number(values.maxPoints);
+    if (values.dueAt) values.dueAt = new Date(values.dueAt).toISOString();
+    values.rubric = String(values.rubric || '').split(/\r?\n/).map(item => item.trim()).filter(Boolean);
+    try {
+      await createClassroomAssignment(form.dataset.classroomId, values, { csrfToken: getCloudAccountSnapshot().csrfToken });
+      await loadClassroomPage(form.dataset.classroomId);
+      toast('Assignment created.');
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (event.target.matches('[data-classroom-submit-form]')) {
+    event.preventDefault();
+    const form = event.target;
+    const assignmentId = form.dataset.classroomSubmitForm;
+    const response = String(new FormData(form).get('response') || '');
+    try {
+      await submitClassroomAssignment(assignmentId, response, { csrfToken: getCloudAccountSnapshot().csrfToken });
+      await loadClassroomPage(parseRoute().params[0] || null);
+      toast('Assignment submitted.');
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (event.target.matches('[data-classroom-grade-form]')) {
+    event.preventDefault();
+    const form = event.target;
+    const submissionId = form.dataset.classroomGradeForm;
+    const values = Object.fromEntries(new FormData(form).entries());
+    values.score = Number(values.score);
+    try {
+      await gradeClassroomSubmission(submissionId, values, { csrfToken: getCloudAccountSnapshot().csrfToken });
+      await loadClassroomPage(parseRoute().params[0] || null);
+      toast('Grade and feedback saved.');
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (event.target.id === 'admin-draft-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const draft = buildAuthoringDraft(Object.fromEntries(form.entries()));
+    try {
+      await saveAdminContentDraft(draft, { csrfToken: getCloudAccountSnapshot().csrfToken });
+      event.target.reset();
+      if (event.target.elements.id) event.target.elements.id.value = '';
+      updateAdminDraftFields('lesson-blueprint');
+      const preview = document.getElementById('admin-draft-preview'); if (preview) { preview.hidden = true; preview.innerHTML = ''; }
+      await loadAdminConsole(); toast('Instructor draft saved. Preview it and submit for independent review when ready.');
+    } catch (error) { toast(error.message, 'info'); }
+    return;
+  }
+  if (event.target.id === 'account-register-form' || event.target.id === 'account-login-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const submitButton = event.target.querySelector('button[type="submit"]');
+    if (submitButton) { submitButton.disabled = true; submitButton.textContent = 'Connecting…'; }
+    try {
+      if (event.target.id === 'account-register-form') {
+        await registerCloudAccount({ email: form.get('email'), password: form.get('password'), displayName: form.get('displayName') });
+        toast('Account created. Your existing device data has not been uploaded yet.');
+      } else {
+        await loginCloudAccount({ email: form.get('email'), password: form.get('password') });
+        toast('Signed in. Review the cloud revision before synchronizing.');
+      }
+      renderCurrent();
+    } catch (error) {
+      toast(error.message, 'info');
+      if (submitButton) { submitButton.disabled = false; submitButton.textContent = event.target.id === 'account-register-form' ? 'Create account' : 'Sign in'; }
+    }
+    return;
+  }
   if (event.target.id === 'publication-manual-form') {
     event.preventDefault();
     const form = new FormData(event.target);
@@ -1370,10 +2156,122 @@ document.addEventListener('submit', (event) => {
     store.updateProfile({ skillRatings });
     renderCurrent(); toast('Skills assessment saved. Roadmap updated.'); return;
   }
+  if (event.target.id === 'employment-resume-form') {
+    event.preventDefault();
+    const result = store.saveProfessionalResume(Object.fromEntries(new FormData(event.target).entries()));
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Resume profile saved locally.'); return;
+  }
+  if (event.target.classList.contains('employment-portfolio-form')) {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const result = store.saveProfessionalPortfolioLink(event.target.dataset.itemId, Object.fromEntries(form.entries()));
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Portfolio links saved. QuantCamp does not independently verify them.'); return;
+  }
+  if (event.target.id === 'employment-assessment-start-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const roleId = store.get().careerDevelopment?.targetRole || 'quantitative-analyst';
+    const built = buildTimedAssessment(roleId, { count: Number(form.get('count')), durationMinutes: Number(form.get('durationMinutes')) });
+    if (!built.valid) { toast(built.reason, 'info'); return; }
+    const result = store.startTimedAssessment(built.session);
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Timed technical assessment started. The deadline continues through refreshes.'); return;
+  }
+  if (event.target.id === 'academy-mock-start-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const roleId = store.get().careerDevelopment?.targetRole || 'quantitative-analyst';
+    const built = buildMockInterview(roleId, { count: Number(form.get('count')), durationMinutes: Number(form.get('durationMinutes')) });
+    if (!built.valid) { toast(built.reason, 'info'); return; }
+    const result = store.startCareerAcademyMockInterview(built.session);
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Mock interview started. Your deadline continues through refreshes.'); return;
+  }
+  if (event.target.id === 'academy-mock-answer-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const result = store.recordCareerAcademyMockResponse({ questionId: event.target.dataset.questionId, answer: form.get('answer'), selfRating: Number(form.get('selfRating')), note: form.get('note') });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent();
+    if (result.complete) toast(`Mock interview completed. Average self-rating: ${result.attempt.averageRating.toFixed(2)}/5.`);
+    else toast('Response saved. Continue to the next question.');
+    return;
+  }
+  if (event.target.classList.contains('academy-case-form')) {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const result = store.saveCareerAcademyCaseProject({ projectId: event.target.dataset.projectId, approach: form.get('approach'), findings: form.get('findings'), limitations: form.get('limitations'), selfRating: Number(form.get('selfRating')), submit: event.submitter?.value === 'true' });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast(result.record.status === 'submitted' ? 'Case project submitted for your own portfolio and readiness review.' : 'Case project draft saved.'); return;
+  }
+  if (event.target.id === 'academy-portfolio-settings-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    store.saveCareerAcademyPortfolioSettings({ tagline: form.get('tagline'), about: form.get('about') });
+    renderCurrent(); toast('Portfolio introduction saved.'); return;
+  }
+  if (event.target.id === 'academy-job-match-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const match = matchResumeToJobDescription(store.get(), { jobTitle: form.get('jobTitle'), company: form.get('company'), description: form.get('description') });
+    if (!match.valid) { toast(match.reason, 'info'); return; }
+    const result = store.saveCareerAcademyJobMatch(match);
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast(`Job requirements compared with saved evidence: ${match.score}% keyword coverage.`); return;
+  }
+  if (event.target.id === 'employment-assessment-answer-form') {
+    event.preventDefault();
+    const session = store.get().professionalDevelopment?.activeTimedAssessment;
+    const questionId = String(new FormData(event.target).get('questionId') || '');
+    const question = session?.questions?.[session.currentIndex];
+    if (!question || question.id !== questionId) { toast('Assessment question mismatch. Reload the session.', 'info'); return; }
+    const form = new FormData(event.target);
+    const graded = gradeTechnicalAnswer(question, form.get('answer'));
+    if (!graded.valid) { toast(graded.reason, 'info'); return; }
+    const result = store.recordTimedAssessmentResponse({ questionId, answer: form.get('answer'), score: graded.score, feedback: graded.feedback });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); return;
+  }
+  if (event.target.id === 'employment-application-form') {
+    event.preventDefault();
+    const result = store.saveJobApplication(Object.fromEntries(new FormData(event.target).entries()));
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Job application added to your tracker.'); return;
+  }
+  if (event.target.classList.contains('employment-case-form')) {
+    event.preventDefault();
+    const caseStudy = getCaseStudies().find(item => item.id === event.target.dataset.caseId);
+    const answer = new FormData(event.target).get('answer');
+    const graded = gradeCaseStudyAnswer(caseStudy, answer);
+    if (!graded.valid) { toast(graded.reason, 'info'); return; }
+    const result = store.recordCaseStudyAttempt({ caseId: caseStudy.id, answer, correct: graded.correct, feedback: graded.feedback });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast(graded.correct ? 'Case calculation is within tolerance.' : 'Case response saved. Review the formula and assumptions.', graded.correct ? 'success' : 'info'); return;
+  }
+  if (event.target.id === 'career-target-form') {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    if (!store.setCareerTargetRole(String(form.get('roleId') || ''))) { toast('Select a valid career pathway.', 'info'); return; }
+    renderCurrent(); toast('Career pathway updated. Skill priorities and interview prompts refreshed.'); return;
+  }
+  if (event.target.classList.contains('career-interview-form')) {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const result = store.saveCareerInterviewResponse({
+      roleId: event.target.dataset.careerRole,
+      questionId: event.target.dataset.careerQuestion,
+      answer: form.get('answer'),
+      confidence: form.get('confidence')
+    });
+    if (!result.success) { toast(result.reason, 'info'); return; }
+    renderCurrent(); toast('Interview practice answer saved locally.'); return;
+  }
   if (event.target.id === 'profile-form') {
     event.preventDefault();
     const form = new FormData(event.target);
-    store.updateProfile({ name: String(form.get('name') || 'Learner').trim() || 'Learner', level: form.get('level'), careerGoal: form.get('careerGoal'), weeklyHours: Number(form.get('weeklyHours')) });
+    store.updateProfile({ name: String(form.get('name') || 'Learner').trim() || 'Learner', level: form.get('level'), careerGoal: form.get('careerGoal'), weeklyHours: Number(form.get('weeklyHours')), leaderboardOptIn: form.get('leaderboardOptIn') === 'on', leaderboardAlias: String(form.get('leaderboardAlias') || '').trim().slice(0, 28) });
     renderCurrent(); toast('Profile preferences saved.');
   }
   if (event.target.id === 'onboarding-form') {
@@ -1396,3 +2294,40 @@ document.addEventListener('keydown', event => {
 });
 
 initRouter(renderCurrent);
+
+// Account restoration is intentionally non-blocking: all existing local learning
+// functionality remains usable even when the cloud account server is unavailable.
+void refreshCloudAccount().then(() => {
+  if (['account', 'admin', 'leaderboard', 'classroom', 'dashboard'].includes(parseRoute().page)) renderCurrent();
+}).catch(() => {
+  if (['account', 'admin', 'leaderboard', 'classroom', 'dashboard'].includes(parseRoute().page)) renderCurrent();
+});
+
+function initializeOfflineSupport() {
+  updateConnectionIndicator();
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    const button = document.getElementById('install-app-button'); if (button) button.hidden = false;
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    const button = document.getElementById('install-app-button'); if (button) button.hidden = true;
+    toast('QuantCamp was installed on this device.');
+  });
+  window.addEventListener('online', () => {
+    updateConnectionIndicator();
+    const detail = document.getElementById('data-center-connection'); if (detail) detail.textContent = 'Online';
+  });
+  window.addEventListener('offline', () => {
+    updateConnectionIndicator();
+    const detail = document.getElementById('data-center-connection'); if (detail) detail.textContent = 'Offline';
+  });
+  void registerOfflineWorker().then(result => {
+    if (!result.supported || !result.registration) return;
+    const detail = document.getElementById('data-center-worker');
+    if (detail) detail.textContent = result.registration.active ? 'Registered' : 'Installing';
+  });
+}
+
+initializeOfflineSupport();

@@ -2,6 +2,12 @@ import { getCourse } from '../data/curriculum.js';
 import { addLocalDays, collectLessonEvidence, getReviewInterval, isLessonUnlocked, localDateKey as progressionDateKey, masteryFromEvidence, LEARNING_CONFIG } from './learning-progression.js';
 import { attachAnalysisToProject, updateProjectDatasetSnapshot, updateResearchProjectRecord, validateResearchProject } from './research-projects.js';
 import { addReferenceToProject, removeReferenceFromProject, updateCitationStyle, updateDocumentTemplate, migrateProjectPublicationFields } from './publication-center.js';
+import { migrateProjectResearchIntelligence, addResearchLessonMapping, removeResearchLessonMapping, updateProjectResearchIntelligence } from './research-intelligence.js';
+import { isCareerRoleId, normalizeCareerDevelopment, getCareerInterviewQuestions, buildCareerPortfolio } from './career-development.js';
+import { normalizeProfessionalDevelopment, APPLICATION_STATUSES, normalizeWebUrl, normalizeRepositoryUrl, getCaseStudies, finalizeTimedAssessment } from './professional-development.js';
+import { CASE_PROJECTS, PYTHON_CHALLENGES, getInterviewQuestions, finalizeMockInterview } from './career-academy.js';
+import { normalizeCareerAcademyData } from './career-academy-state.js';
+import { RESTORE_MAX_STATE_CHARS } from './data-portability.js';
 
 const STORAGE_KEY = 'quantcamp.phase1.v1';
 
@@ -60,6 +66,8 @@ const defaultState = {
     careerGoal: 'Quantitative Analyst',
     weeklyHours: 6,
     skillRatings: {},
+    leaderboardOptIn: false,
+    leaderboardAlias: '',
     theme: 'dark',
     onboardingComplete: false
   },
@@ -70,6 +78,7 @@ const defaultState = {
   bookmarks: [],
   practiceAttempts: [],
   lessonChecks: [],
+  instructorWrittenResponses: [],
   interactiveExerciseAttempts: [],
   codingAttempts: [],
   projectProgress: {},
@@ -90,6 +99,8 @@ const defaultState = {
   researchStudioSourceId: 'market-prices',
   researchStudioHistory: [],
   researchProjects: [],
+  careerDevelopment: { targetRole: 'quantitative-analyst', featuredPortfolioItemIds: [], interviewResponses: [] },
+  professionalDevelopment: { resume: {}, applications: [], portfolioLinks: [], timedAssessmentHistory: [], activeTimedAssessment: null, caseStudyAttempts: [], stageU: { activeMockInterview: null, mockInterviewHistory: [], codingAttempts: [], caseProjects: [], jobMatches: [], portfolioSettings: { tagline: '', about: '' } } },
   tutorContextSelection: { courseId: null, lessonId: null },
   gamification: {
     totalXP: 0,
@@ -131,20 +142,21 @@ function isValidResearchStudioDataset(dataset) {
   return true;
 }
 
-function loadState() {
-  const saved = safeParse(localStorage.getItem(STORAGE_KEY));
+function loadState(savedOverride) {
+  const saved = arguments.length > 0 ? savedOverride : safeParse(localStorage.getItem(STORAGE_KEY));
   if (!saved || typeof saved !== 'object') return structuredClone(defaultState);
   const savedGamification = saved.gamification && typeof saved.gamification === 'object' ? saved.gamification : {};
   return {
     ...structuredClone(defaultState),
     ...saved,
-    profile: { ...defaultState.profile, ...(saved.profile || {}), skillRatings: saved.profile?.skillRatings && typeof saved.profile.skillRatings === 'object' ? saved.profile.skillRatings : {} },
+    profile: { ...defaultState.profile, ...(saved.profile || {}), skillRatings: saved.profile?.skillRatings && typeof saved.profile.skillRatings === 'object' ? saved.profile.skillRatings : {}, leaderboardOptIn: saved.profile?.leaderboardOptIn === true, leaderboardAlias: typeof saved.profile?.leaderboardAlias === 'string' ? saved.profile.leaderboardAlias.trim().slice(0, 28) : '' },
     completedLessons: Array.isArray(saved.completedLessons) ? saved.completedLessons : [],
     startedCourses: Array.isArray(saved.startedCourses) ? saved.startedCourses : [],
     activity: Array.isArray(saved.activity) ? saved.activity : [],
     bookmarks: Array.isArray(saved.bookmarks) ? saved.bookmarks : [],
     practiceAttempts: Array.isArray(saved.practiceAttempts) ? saved.practiceAttempts : [],
     lessonChecks: Array.isArray(saved.lessonChecks) ? saved.lessonChecks : [],
+    instructorWrittenResponses: Array.isArray(saved.instructorWrittenResponses) ? saved.instructorWrittenResponses.filter(item => item && typeof item.releaseId === 'string' && typeof item.response === 'string').slice(-100) : [],
     interactiveExerciseAttempts: Array.isArray(saved.interactiveExerciseAttempts) ? saved.interactiveExerciseAttempts : [],
     codingAttempts: Array.isArray(saved.codingAttempts) ? saved.codingAttempts : [],
     projectProgress: saved.projectProgress && typeof saved.projectProgress === 'object' ? saved.projectProgress : {},
@@ -173,7 +185,9 @@ function loadState() {
     researchStudioDataset: isValidResearchStudioDataset(saved.researchStudioDataset) ? saved.researchStudioDataset : null,
     researchStudioSourceId: typeof saved.researchStudioSourceId === 'string' ? saved.researchStudioSourceId : 'market-prices',
     researchStudioHistory: Array.isArray(saved.researchStudioHistory) ? saved.researchStudioHistory.filter(item => item && typeof item === 'object' && typeof item.method === 'string' && typeof item.summary === 'string').slice(-25).map((item, index) => ({ ...item, id: typeof item.id === 'string' ? item.id : `legacy-run-${index}-${String(item.at || '').replace(/[^0-9]/g, '').slice(0, 14)}`, datasetFingerprint: typeof item.datasetFingerprint === 'string' ? item.datasetFingerprint : null })) : [],
-    researchProjects: Array.isArray(saved.researchProjects) ? saved.researchProjects.filter(validateResearchProject).slice(0, 6).map(migrateProjectPublicationFields) : [],
+    researchProjects: Array.isArray(saved.researchProjects) ? saved.researchProjects.filter(validateResearchProject).slice(0, 6).map(migrateProjectPublicationFields).map(migrateProjectResearchIntelligence) : [],
+    careerDevelopment: normalizeCareerDevelopment(saved.careerDevelopment, saved.profile?.careerGoal),
+    professionalDevelopment: normalizeProfessionalDevelopment(saved.professionalDevelopment),
     tutorContextSelection: saved.tutorContextSelection && typeof saved.tutorContextSelection.courseId === 'string' && typeof saved.tutorContextSelection.lessonId === 'string' ? { courseId: saved.tutorContextSelection.courseId, lessonId: saved.tutorContextSelection.lessonId } : { courseId: null, lessonId: null },
     gamification: {
       ...structuredClone(defaultState.gamification),
@@ -415,6 +429,263 @@ export const store = {
     state.profile = { ...state.profile, ...patch };
     persist();
   },
+  setCareerTargetRole(roleId) {
+    if (!isCareerRoleId(roleId)) return false;
+    state.careerDevelopment = { ...state.careerDevelopment, targetRole: roleId };
+    persist();
+    return true;
+  },
+  toggleCareerPortfolioItem(itemId) {
+    if (typeof itemId !== 'string' || !/^(guided|research|course):[a-z0-9-]{1,100}$/.test(itemId)) return { success: false, reason: 'This portfolio item identifier is invalid.' };
+    const selected = new Set(state.careerDevelopment.featuredPortfolioItemIds || []);
+    if (selected.has(itemId)) selected.delete(itemId);
+    else {
+      if (selected.size >= 40) return { success: false, reason: 'You can feature up to 40 portfolio items.' };
+      selected.add(itemId);
+    }
+    state.careerDevelopment = { ...state.careerDevelopment, featuredPortfolioItemIds: [...selected] };
+    persist();
+    return { success: true, featured: selected.has(itemId) };
+  },
+  saveCareerInterviewResponse({ roleId, questionId, answer, confidence = 3 } = {}) {
+    const question = getCareerInterviewQuestions(roleId).find(item => item.id === questionId);
+    if (!isCareerRoleId(roleId) || !question) return { success: false, reason: 'The selected interview question is not part of this career pathway.' };
+    const cleanAnswer = String(answer || '').trim();
+    if (!cleanAnswer) return { success: false, reason: 'Write a response before saving your practice answer.' };
+    if (cleanAnswer.length > 4000) return { success: false, reason: 'Interview responses must be 4,000 characters or fewer.' };
+    const rating = Math.round(Number(confidence));
+    if (!Number.isFinite(rating) || rating < 1 || rating > 5) return { success: false, reason: 'Confidence must be between 1 and 5.' };
+    const responses = [...(state.careerDevelopment.interviewResponses || [])];
+    const existing = responses.findIndex(item => item.roleId === roleId && item.questionId === questionId);
+    const record = { roleId, questionId, answer: cleanAnswer, confidence: rating, updatedAt: new Date().toISOString() };
+    if (existing >= 0) responses[existing] = record; else responses.push(record);
+    state.careerDevelopment = { ...state.careerDevelopment, interviewResponses: responses.slice(-40) };
+    persist();
+    return { success: true, response: structuredClone(record) };
+  },
+  saveProfessionalResume(input = {}) {
+    const current = state.professionalDevelopment;
+    const candidate = normalizeProfessionalDevelopment({ ...current, resume: { ...current.resume, ...input } }).resume;
+    const email = candidate.email.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { success: false, reason: 'Enter a valid email address or leave the field blank.' };
+    for (const key of ['website', 'linkedin']) {
+      if (candidate[key] && !normalizeWebUrl(candidate[key])) return { success: false, reason: `${key === 'website' ? 'Website' : 'LinkedIn'} must be a valid HTTPS URL.` };
+    }
+    if (candidate.github && !normalizeRepositoryUrl(candidate.github)) return { success: false, reason: 'GitHub profile must use an HTTPS URL on github.com.' };
+    state.professionalDevelopment = { ...current, resume: candidate };
+    persist();
+    return { success: true, resume: structuredClone(candidate) };
+  },
+  saveProfessionalPortfolioLink(itemId, input = {}) {
+    const portfolio = buildCareerPortfolio(state);
+    const eligible = portfolio.items.some(item => item.id === itemId && item.eligible);
+    if (!eligible) return { success: false, reason: 'Only eligible, completed portfolio work can receive an external project link.' };
+    const repositoryUrl = String(input.repositoryUrl || '').trim();
+    const demoUrl = String(input.demoUrl || '').trim();
+    if (repositoryUrl && !normalizeRepositoryUrl(repositoryUrl)) return { success: false, reason: 'Repository URL must use HTTPS on github.com, gitlab.com, or bitbucket.org.' };
+    if (demoUrl && !normalizeWebUrl(demoUrl)) return { success: false, reason: 'Demo URL must be a valid HTTPS URL.' };
+    const links = [...state.professionalDevelopment.portfolioLinks];
+    const record = { itemId, repositoryUrl: normalizeRepositoryUrl(repositoryUrl), demoUrl: normalizeWebUrl(demoUrl), description: String(input.description || '').trim().slice(0, 500), updatedAt: new Date().toISOString() };
+    const index = links.findIndex(item => item.itemId === itemId);
+    if (index >= 0) links[index] = record; else links.push(record);
+    state.professionalDevelopment = { ...state.professionalDevelopment, portfolioLinks: links.slice(-40) };
+    persist();
+    return { success: true, record: structuredClone(record) };
+  },
+  saveJobApplication(input = {}) {
+    const company = String(input.company || '').trim();
+    const role = String(input.role || '').trim();
+    if (!company || company.length > 120 || !role || role.length > 120) return { success: false, reason: 'Company and role are required (120 characters maximum).' };
+    const status = String(input.status || 'saved');
+    if (!APPLICATION_STATUSES.some(item => item.id === status)) return { success: false, reason: 'Choose a valid application status.' };
+    const url = String(input.url || '').trim();
+    if (url && !normalizeWebUrl(url)) return { success: false, reason: 'Job posting URL must be a valid HTTPS URL.' };
+    const validDate = value => { if (!value) return true; if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const parsed = new Date(`${value}T00:00:00Z`); return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; };
+    if (!validDate(input.appliedAt) || !validDate(input.deadline)) return { success: false, reason: 'Dates must use a valid YYYY-MM-DD calendar date.' };
+    const current = [...state.professionalDevelopment.applications];
+    if (current.length >= 100) return { success: false, reason: 'You can track up to 100 applications.' };
+    const now = new Date().toISOString();
+    const id = `application-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const record = { id, company, role, location: String(input.location || '').trim().slice(0, 100), url: normalizeWebUrl(url), status,
+      appliedAt: input.appliedAt || '', deadline: input.deadline || '', nextStep: String(input.nextStep || '').trim().slice(0, 240), notes: String(input.notes || '').trim().slice(0, 1200), createdAt: now, updatedAt: now };
+    state.professionalDevelopment = { ...state.professionalDevelopment, applications: [...current, record] };
+    persist();
+    return { success: true, application: structuredClone(record) };
+  },
+  updateJobApplicationStatus(id, status) {
+    if (!APPLICATION_STATUSES.some(item => item.id === status)) return { success: false, reason: 'Choose a valid application status.' };
+    const applications = [...state.professionalDevelopment.applications];
+    const index = applications.findIndex(item => item.id === id);
+    if (index < 0) return { success: false, reason: 'Application record not found.' };
+    applications[index] = { ...applications[index], status, updatedAt: new Date().toISOString() };
+    state.professionalDevelopment = { ...state.professionalDevelopment, applications };
+    persist();
+    return { success: true };
+  },
+  deleteJobApplication(id) {
+    const applications = state.professionalDevelopment.applications.filter(item => item.id !== id);
+    if (applications.length === state.professionalDevelopment.applications.length) return { success: false, reason: 'Application record not found.' };
+    state.professionalDevelopment = { ...state.professionalDevelopment, applications };
+    persist();
+    return { success: true };
+  },
+  startTimedAssessment(session) {
+    if (!session || session.status !== 'active' || !Array.isArray(session.questions) || !session.questions.length || state.professionalDevelopment.activeTimedAssessment) return { success: false, reason: 'A valid assessment session is required; finish or abandon the current session first.' };
+    const normalized = normalizeProfessionalDevelopment({ ...state.professionalDevelopment, activeTimedAssessment: session });
+    if (!normalized.activeTimedAssessment) return { success: false, reason: 'The assessment session could not be validated.' };
+    state.professionalDevelopment = { ...state.professionalDevelopment, activeTimedAssessment: normalized.activeTimedAssessment };
+    persist();
+    return { success: true };
+  },
+  recordTimedAssessmentResponse({ questionId, answer, score, feedback } = {}) {
+    const session = state.professionalDevelopment.activeTimedAssessment;
+    if (!session) return { success: false, reason: 'There is no active assessment.' };
+    if (Date.parse(session.deadlineAt) <= Date.now()) return { success: false, reason: 'The assessment deadline has passed.' };
+    const question = session.questions[session.currentIndex];
+    if (!question || question.id !== questionId) return { success: false, reason: 'The submitted question does not match the current assessment item.' };
+    if ((session.responses || []).some(item => item.questionId === questionId)) return { success: false, reason: 'This question has already been submitted.' };
+    const numericScore = Number(score);
+    if (!Number.isFinite(numericScore) || numericScore < 0 || numericScore > 1) return { success: false, reason: 'Assessment score must be between zero and one.' };
+    const updated = { ...session, responses: [...session.responses, { questionId, answer: String(answer ?? '').slice(0, 12000), score: numericScore, feedback: String(feedback || '').slice(0, 1000), answeredAt: new Date().toISOString() }] };
+    state.professionalDevelopment = { ...state.professionalDevelopment, activeTimedAssessment: updated };
+    persist();
+    return { success: true };
+  },
+  advanceTimedAssessment() {
+    const session = state.professionalDevelopment.activeTimedAssessment;
+    if (!session) return { success: false, reason: 'There is no active assessment.' };
+    const question = session.questions[session.currentIndex];
+    if (!session.responses.some(item => item.questionId === question?.id)) return { success: false, reason: 'Submit an answer before moving to the next question.' };
+    if (session.currentIndex >= session.questions.length - 1) return this.finishTimedAssessment(false);
+    state.professionalDevelopment = { ...state.professionalDevelopment, activeTimedAssessment: { ...session, currentIndex: session.currentIndex + 1 } };
+    persist();
+    return { success: true, complete: false };
+  },
+  finishTimedAssessment(timedOut = false) {
+    const session = state.professionalDevelopment.activeTimedAssessment;
+    if (!session) return { success: false, reason: 'There is no active assessment.' };
+    const attempt = finalizeTimedAssessment(session, { timedOut });
+    if (!attempt) return { success: false, reason: 'The assessment result could not be calculated.' };
+    state.professionalDevelopment = { ...state.professionalDevelopment, activeTimedAssessment: null, timedAssessmentHistory: [...state.professionalDevelopment.timedAssessmentHistory, attempt].slice(-30) };
+    persist();
+    return { success: true, attempt };
+  },
+  abandonTimedAssessment() {
+    if (!state.professionalDevelopment.activeTimedAssessment) return false;
+    state.professionalDevelopment = { ...state.professionalDevelopment, activeTimedAssessment: null };
+    persist();
+    return true;
+  },
+  recordCaseStudyAttempt({ caseId, answer, correct, feedback } = {}) {
+    const caseStudy = getCaseStudies().find(item => item.id === caseId);
+    if (!caseStudy) return { success: false, reason: 'Choose a valid case study.' };
+    const value = String(answer ?? '').trim();
+    if (!value || !Number.isFinite(Number(value))) return { success: false, reason: 'Enter a finite numerical answer.' };
+    const answers = [{ taskId: caseId, value: value.slice(0, 1000), correct: Boolean(correct), feedback: String(feedback || '').slice(0, 1000) }];
+    const attempt = { caseId, score: correct ? 100 : 0, answers, completedAt: new Date().toISOString() };
+    state.professionalDevelopment = { ...state.professionalDevelopment, caseStudyAttempts: [...state.professionalDevelopment.caseStudyAttempts, attempt].slice(-40) };
+    persist();
+    return { success: true, attempt };
+  },
+  startCareerAcademyMockInterview(session) {
+    const current = state.professionalDevelopment;
+    const stageU = normalizeCareerAcademyData(current.stageU);
+    if (stageU.activeMockInterview) return { success: false, reason: 'Finish or abandon the active mock interview first.' };
+    const candidate = normalizeCareerAcademyData({ ...stageU, activeMockInterview: session });
+    if (!candidate.activeMockInterview) return { success: false, reason: 'The mock interview session is invalid.' };
+    state.professionalDevelopment = { ...current, stageU: candidate };
+    persist();
+    return { success: true, session: structuredClone(candidate.activeMockInterview) };
+  },
+  recordCareerAcademyMockResponse({ questionId, answer, selfRating, note = '' } = {}) {
+    const current = state.professionalDevelopment;
+    const stageU = normalizeCareerAcademyData(current.stageU);
+    const session = stageU.activeMockInterview;
+    if (!session) return { success: false, reason: 'There is no active mock interview.' };
+    if (Date.parse(session.deadlineAt) <= Date.now()) return { success: false, reason: 'The mock interview deadline has passed.' };
+    const expectedId = session.questions[session.currentIndex];
+    if (questionId !== expectedId) return { success: false, reason: 'The response does not match the current interview question.' };
+    if (session.responses.some(item => item.questionId === questionId)) return { success: false, reason: 'This interview question has already been answered.' };
+    const cleanAnswer = String(answer || '').trim();
+    const rating = Number(selfRating);
+    if (cleanAnswer.length < 20 || cleanAnswer.length > 4000) return { success: false, reason: 'Write an answer between 20 and 4,000 characters.' };
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) return { success: false, reason: 'Choose a self-review rating from 1 to 5.' };
+    const responses = [...session.responses, { questionId, answer: cleanAnswer, selfRating: rating, note: String(note || '').slice(0, 1000), durationSeconds: 0 }];
+    if (responses.length >= session.questions.length) {
+      const completed = finalizeMockInterview({ ...session, responses });
+      if (!completed) return { success: false, reason: 'The mock interview result could not be calculated.' };
+      state.professionalDevelopment = { ...current, stageU: { ...stageU, activeMockInterview: null, mockInterviewHistory: [...stageU.mockInterviewHistory, completed].slice(-30) } };
+      persist();
+      return { success: true, complete: true, attempt: structuredClone(completed) };
+    }
+    const updated = { ...session, currentIndex: session.currentIndex + 1, responses };
+    const normalized = normalizeCareerAcademyData({ ...stageU, activeMockInterview: updated });
+    if (!normalized.activeMockInterview) return { success: false, reason: 'The updated interview session failed validation.' };
+    state.professionalDevelopment = { ...current, stageU: normalized };
+    persist();
+    return { success: true, complete: false, session: structuredClone(normalized.activeMockInterview) };
+  },
+  finishCareerAcademyMockInterview(timedOut = false) {
+    const current = state.professionalDevelopment;
+    const stageU = normalizeCareerAcademyData(current.stageU);
+    const session = stageU.activeMockInterview;
+    if (!session) return { success: false, reason: 'There is no active mock interview.' };
+    const attempt = finalizeMockInterview(session, { timedOut });
+    state.professionalDevelopment = { ...current, stageU: { ...stageU, activeMockInterview: null, ...(attempt ? { mockInterviewHistory: [...stageU.mockInterviewHistory, attempt].slice(-30) } : {}) } };
+    persist();
+    return { success: true, attempt: attempt ? structuredClone(attempt) : null };
+  },
+  abandonCareerAcademyMockInterview() {
+    const current = state.professionalDevelopment;
+    const stageU = normalizeCareerAcademyData(current.stageU);
+    if (!stageU.activeMockInterview) return false;
+    state.professionalDevelopment = { ...current, stageU: { ...stageU, activeMockInterview: null } };
+    persist();
+    return true;
+  },
+  recordCareerAcademyCodingAttempt({ challengeId, passed, output = '', durationSeconds = 0 } = {}) {
+    if (!PYTHON_CHALLENGES.some(item => item.id === challengeId) || typeof passed !== 'boolean') return { success: false, reason: 'Choose a valid coding challenge and result.' };
+    const current = state.professionalDevelopment;
+    const stageU = normalizeCareerAcademyData(current.stageU);
+    const attempt = { id: `stage-u-code-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, challengeId, passed, output: String(output || '').slice(0, 600), durationSeconds: Math.max(0, Math.min(86400, Number(durationSeconds) || 0)), completedAt: new Date().toISOString() };
+    state.professionalDevelopment = { ...current, stageU: { ...stageU, codingAttempts: [...stageU.codingAttempts, attempt].slice(-60) } };
+    persist();
+    return { success: true, attempt: structuredClone(attempt) };
+  },
+  saveCareerAcademyCaseProject({ projectId, approach = '', findings = '', limitations = '', selfRating = null, submit = false } = {}) {
+    const template = CASE_PROJECTS.find(item => item.id === projectId);
+    if (!template) return { success: false, reason: 'Choose a valid applied case project.' };
+    const clean = { approach: String(approach || '').trim().slice(0, 3500), findings: String(findings || '').trim().slice(0, 3500), limitations: String(limitations || '').trim().slice(0, 2500) };
+    const rating = Number(selfRating);
+    if (submit && (clean.approach.length < 40 || clean.findings.length < 40 || clean.limitations.length < 30)) return { success: false, reason: 'Before submitting, complete the approach, findings, and limitations sections with sufficient detail.' };
+    if (submit && (!Number.isInteger(rating) || rating < 1 || rating > 5)) return { success: false, reason: 'Choose a self-review rating from 1 to 5 before submitting.' };
+    const current = state.professionalDevelopment;
+    const stageU = normalizeCareerAcademyData(current.stageU);
+    const now = new Date().toISOString();
+    const previous = stageU.caseProjects.find(item => item.projectId === projectId);
+    const record = { projectId, ...clean, selfRating: Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null, status: submit ? 'submitted' : 'draft', updatedAt: now, submittedAt: submit ? now : (previous?.submittedAt || null) };
+    const records = stageU.caseProjects.filter(item => item.projectId !== projectId);
+    state.professionalDevelopment = { ...current, stageU: { ...stageU, caseProjects: [...records, record].slice(-30) } };
+    persist();
+    return { success: true, record: structuredClone(record) };
+  },
+  saveCareerAcademyJobMatch(match) {
+    if (!match || match.valid !== true || !Array.isArray(match.requirements) || !Array.isArray(match.matchedSkills) || !Array.isArray(match.missingSkills)) return { success: false, reason: 'Run a valid job-description match before saving.' };
+    const current = state.professionalDevelopment;
+    const stageU = normalizeCareerAcademyData(current.stageU);
+    const record = { id: `job-match-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, jobTitle: String(match.jobTitle || 'Untitled role').slice(0, 160), company: String(match.company || '').slice(0, 160), score: Math.max(0, Math.min(100, Number(match.score) || 0)), requirements: match.requirements.slice(0, 20), matchedSkills: match.matchedSkills.slice(0, 20), missingSkills: match.missingSkills.slice(0, 20), sources: match.sources && typeof match.sources === 'object' ? Object.fromEntries(Object.entries(match.sources).slice(0, 20).map(([key, value]) => [key, String(value || '').slice(0, 120)])) : {}, note: String(match.note || 'Keyword-based screening aid only.').slice(0, 300), createdAt: new Date().toISOString() };
+    state.professionalDevelopment = { ...current, stageU: { ...stageU, jobMatches: [...stageU.jobMatches, record].slice(-20) } };
+    persist();
+    return { success: true, record: structuredClone(record) };
+  },
+  saveCareerAcademyPortfolioSettings(input = {}) {
+    const current = state.professionalDevelopment;
+    const stageU = normalizeCareerAcademyData(current.stageU);
+    const portfolioSettings = { tagline: String(input.tagline || '').trim().slice(0, 180), about: String(input.about || '').trim().slice(0, 1200) };
+    state.professionalDevelopment = { ...current, stageU: { ...stageU, portfolioSettings } };
+    persist();
+    return { success: true, portfolioSettings: structuredClone(portfolioSettings) };
+  },
   saveStudyPlan(plan) {
     if (!plan || !Array.isArray(plan.tasks) || !plan.courseId || !plan.targetDate) return false;
     if (state.studyPlan) {
@@ -574,6 +845,18 @@ export const store = {
     unlockEligibleAchievements();
     persist();
   },
+  saveInstructorWrittenResponse({ releaseId, courseId, lessonId, response } = {}) {
+    const id = String(releaseId || '').trim();
+    const answer = String(response || '').slice(0, 6000);
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !getCourse(courseId)?.lessons?.some(lesson => lesson.id === lessonId)) return { success: false, reason: 'The written response is not linked to a valid published lesson assessment.' };
+    const index = state.instructorWrittenResponses.findIndex(item => item.releaseId === id);
+    const record = { releaseId: id, courseId, lessonId, response: answer, updatedAt: new Date().toISOString() };
+    if (index >= 0) state.instructorWrittenResponses[index] = record;
+    else state.instructorWrittenResponses.push(record);
+    state.instructorWrittenResponses = state.instructorWrittenResponses.slice(-100);
+    persist();
+    return { success: true, record: structuredClone(record) };
+  },
   recordLessonCheck(attempt) {
     state.lessonChecks.push(attempt);
     const when = dateFrom(attempt.at);
@@ -704,7 +987,7 @@ export const store = {
     if (!validateResearchProject(project)) return { success: false, reason: 'The project record is invalid or exceeds the local save limit.' };
     if (state.researchProjects.length >= 5) return { success: false, reason: 'You can save up to five research projects. Delete an old project before creating another.' };
     if (state.researchProjects.some(item => item.id === project.id)) return { success: false, reason: 'A project with this identifier already exists.' };
-    state.researchProjects.unshift(structuredClone(project));
+    state.researchProjects.unshift(structuredClone(migrateProjectResearchIntelligence(project)));
     persist();
     return { success: true, projectId: project.id };
   },
@@ -740,6 +1023,32 @@ export const store = {
       persist();
       return { success: true };
     } catch (error) { return { success: false, reason: error.message || 'The analysis could not be attached.' }; }
+  },
+  addResearchProjectLessonMapping(projectId, mapping) {
+    const index = state.researchProjects.findIndex(item => item.id === projectId);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = addResearchLessonMapping(state.researchProjects[index], mapping);
+      if (!validateResearchProject(updated)) return { success: false, reason: 'The lesson connection exceeds the project save limit.' };
+      state.researchProjects[index] = updated; persist(); return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'The lesson connection could not be saved.' }; }
+  },
+  removeResearchProjectLessonMapping(projectId, mappingIndex) {
+    const index = state.researchProjects.findIndex(item => item.id === projectId);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = removeResearchLessonMapping(state.researchProjects[index], mappingIndex);
+      state.researchProjects[index] = updated; persist(); return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'The lesson connection could not be removed.' }; }
+  },
+  updateResearchProjectIntelligence(projectId, patch = {}) {
+    const index = state.researchProjects.findIndex(item => item.id === projectId);
+    if (index < 0) return { success: false, reason: 'Research project not found.' };
+    try {
+      const updated = updateProjectResearchIntelligence(state.researchProjects[index], patch);
+      if (!validateResearchProject(updated)) return { success: false, reason: 'The Stage R update exceeds the local project save limit.' };
+      state.researchProjects[index] = updated; persist(); return { success: true };
+    } catch (error) { return { success: false, reason: error.message || 'The research intelligence update could not be saved.' }; }
   },
   addResearchProjectReference(projectId, reference) {
     const index = state.researchProjects.findIndex(item => item.id === projectId);
@@ -806,6 +1115,7 @@ export const store = {
     state.bookmarks = [];
     state.practiceAttempts = [];
     state.lessonChecks = [];
+    state.instructorWrittenResponses = [];
     state.interactiveExerciseAttempts = [];
     state.codingAttempts = [];
     state.projectProgress = {};
@@ -825,8 +1135,35 @@ export const store = {
     state.researchStudioDataset = null;
     state.researchStudioHistory = [];
     state.researchStudioSourceId = 'market-prices';
+    state.careerDevelopment = { targetRole: state.careerDevelopment?.targetRole || 'quantitative-analyst', featuredPortfolioItemIds: [], interviewResponses: [] };
+    state.professionalDevelopment = { ...state.professionalDevelopment, portfolioLinks: [], timedAssessmentHistory: [], activeTimedAssessment: null, caseStudyAttempts: [], stageU: { ...normalizeCareerAcademyData(state.professionalDevelopment.stageU), activeMockInterview: null, mockInterviewHistory: [], codingAttempts: [], caseProjects: [] } };
     state.gamification = structuredClone(defaultState.gamification);
     persist();
+  },
+  replaceFromBackup(importedState) {
+    if (!importedState || typeof importedState !== 'object' || Array.isArray(importedState)
+      || !importedState.profile || typeof importedState.profile !== 'object'
+      || !importedState.gamification || typeof importedState.gamification !== 'object') {
+      return { success: false, reason: 'The selected backup does not contain a valid QuantCamp learner state.' };
+    }
+    let normalized;
+    let serialized;
+    try {
+      normalized = loadState(importedState);
+      serialized = JSON.stringify(normalized);
+      if (serialized.length > RESTORE_MAX_STATE_CHARS) return { success: false, reason: 'The restored learner data is too large for this browser’s local storage.' };
+    } catch {
+      return { success: false, reason: 'The selected backup could not be normalized safely.' };
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, serialized);
+    } catch {
+      return { success: false, reason: 'The browser could not save this backup. Check available site storage and try again.' };
+    }
+    state = normalized;
+    hydrateLegacyLearningRecords();
+    listeners.forEach(listener => listener(state));
+    return { success: true, completedLessons: state.completedLessons.length, totalXP: state.gamification.totalXP || 0 };
   },
   exportData() {
     return JSON.stringify(state, null, 2);
